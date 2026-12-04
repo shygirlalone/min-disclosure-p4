@@ -24,8 +24,17 @@ import glob
 import json
 import os
 import sys
+from pathlib import Path
 
-import md_contract
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools import md_contract
+from proto.constants import (
+    CFG_PATH_AVAIL_SHIFT, CFG_TH_DISABLED, CFG_TH_LOAD_SHIFT, CFG_TH_PATH_SHIFT,
+    CFG_TH_QUEUE_SHIFT, FUNC_NOOP, MSG_ACTION_LABEL, MSG_LABEL_REVOKE,
+    PROTO_VERSION, SWITCH_ID,
+)
 
 
 def _bootstrap_bfrt() -> bool:
@@ -59,21 +68,12 @@ except ImportError:
               "   兜底手动：source /root/bf-sde-9.10.0/set_sde.bash 后再跑", file=sys.stderr)
         sys.exit(2)
 
-CFG_TH_QUEUE_SHIFT = 0
-CFG_TH_LOAD_SHIFT = 8
-CFG_TH_PATH_SHIFT = 16
-CFG_PATH_AVAIL_SHIFT = 24
-
-
 def cfg_word(th_q, th_l, th_p, path_avail):
-    """★ P4 侧是**按字节对齐**读的（D28）：
-    cfg[7:0]=th_queue, [15:8]=th_load, [23:16]=th_path, [31:24]=path_avail。
-    注意不是 constants.py 里那套 5-bit 打包（那份是旧的，别用）。
-    """
-    return ((th_q & 0xFF)
-            | ((th_l & 0xFF) << 8)
-            | ((th_p & 0xFF) << 16)
-            | ((path_avail & 0xFF) << 24))
+    """按协议定义打包 4 个字节到 reg_cfg。"""
+    return ((th_q & 0xFF) << CFG_TH_QUEUE_SHIFT
+            | (th_l & 0xFF) << CFG_TH_LOAD_SHIFT
+            | (th_p & 0xFF) << CFG_TH_PATH_SHIFT
+            | (path_avail & 0xFF) << CFG_PATH_AVAIL_SHIFT)
 
 
 def ip_to_int(ip):
@@ -277,13 +277,13 @@ def install_contract(table, target, program, grant):
     source = int(grant["server_mac"].replace(":", ""), 16)
     keys, data = [], []
     for flow, actions in grant["flows"].items():
-        for msg_type, action in [(1, action) for action in actions] + [(2, [0, 0, 0, 0])]:
+        for msg_type, action in [(MSG_ACTION_LABEL, action) for action in actions] + [(MSG_LABEL_REVOKE, [FUNC_NOOP, 0, 0, 0])]:
             function, action_id, priority, port = action
             keys.append(table.make_key([
                 gc.KeyTuple("ig_intr_md.ingress_port", grant["ingress_port"]),
                 gc.KeyTuple("hdr.ethernet.srcAddr", source),
-                gc.KeyTuple("hdr.action_label.switch_id", 1),
-                gc.KeyTuple("hdr.action_label.version", 1),
+                gc.KeyTuple("hdr.action_label.switch_id", SWITCH_ID),
+                gc.KeyTuple("hdr.action_label.version", PROTO_VERSION),
                 gc.KeyTuple("hdr.action_label.msg_type", msg_type),
                 gc.KeyTuple("hdr.action_label.flow_id", int(flow)),
                 gc.KeyTuple("hdr.action_label.function_id", function),
@@ -291,7 +291,7 @@ def install_contract(table, target, program, grant):
                 gc.KeyTuple("hdr.action_label.priority", priority),
                 gc.KeyTuple("hdr.action_label.egress_port", port),
             ]))
-            name = "ing_type_label" if msg_type == 1 else "ing_type_revoke"
+            name = "ing_type_label" if msg_type == MSG_ACTION_LABEL else "ing_type_revoke"
             data.append(table.make_data([], action_name="MyIngress." + name))
     try:
         table.entry_add(target, key_list=keys, data_list=data, p4_name=program)
@@ -353,7 +353,7 @@ def main():
         if getattr(args, opt) == 255:
             print(f"[warn] --{opt.replace('_', '-')}=255 在 8 位减法判决下恒违规，"
                   f"已按禁用值 16 处理")
-            setattr(args, opt, 16)
+            setattr(args, opt, CFG_TH_DISABLED)
 
     client = gc.ClientInterface(grpc_addr=args.bfrt_server, client_id=0, device_id=0)
     info = client.bfrt_info_get(args.prog)
@@ -378,7 +378,7 @@ def main():
         q = 2 if args.th_queue is None else args.th_queue
         # ★ 禁用值是 16，不是 255：判决用 8 位减法，level(0..15) - 16 回绕到 240..255（≥16 = 不违规）；
         #   写 255 会得到 level-255 ∈ 1..16，反而落在“0..15 = 违规”区间里（实测踩过）。
-        l = 16 if args.th_load is None else args.th_load
+        l = CFG_TH_DISABLED if args.th_load is None else args.th_load
         p = 0 if args.th_path is None else args.th_path
         avail = 15 if args.path_avail is None else args.path_avail
         world = cfg_word(q, l, p, avail)

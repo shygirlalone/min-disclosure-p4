@@ -17,12 +17,16 @@ P4-16 / Tofino 实现的「上下文绑定的动作标签生成与更新协议�
 | `tools/` | 交换机控制面、服务器侧 agent、测试流量生成脚本 |
 | `md/` | 协议规格与设计决策文档（部分内部实验记录未公开） |
 
+Python 工具统一从 `proto/` 读取协议常量和编解码逻辑。部署到交换机或服务器时，请保留 `tools/` 与 `proto/` 的同级结构，使用原有的 `python3 tools/<脚本>.py` 入口。
+
 ### `tools/` 各文件
 
 | 文件 | 运行位置 | 作用 |
 |---|---|---|
 | `md_ctl.py` | 交换机 | 用 bfrt gRPC 装/查表：上报目的地、阈值、10 条流的四张映射表、运行时量化桶；dump 寄存器与计数器 |
 | `md_agent.py` | 服务器 | 监听 `ctx_report`（0x5555），按等级决策并回发 `action_label`（0x4444）；支持 `priority` / `measure` 两种模式 |
+| `md_contract.py` | 控制面主机和服务器 | 校验静态授权文件，通过 UDP 发送和接收 |
+| `contract.example.json` | — | 单服务器、单流授权示例 |
 | `make_flows_pcap.py` | 任意 | 生成 10 条 Modbus/TCP 五元组的 pcap（`equal` / `single` / `calib` 模式），与 `flows10.json` 一致 |
 | `flows10.json` | — | 10 条测试流：`src 192.168.10.101–110`，`sport 40000–40009`，`dst 192.168.10.1:1502` |
 

@@ -5,7 +5,7 @@
 按三路等级决策，回发 action_label（EtherType 0x4444，24B），交换机收到后丢弃。
 
     sudo python3 md_agent.py --iface enp101s0f1
-    sudo python3 md_agent.py --iface enp101s0f1 --expiry-ms 50 --priority 3 --verbose
+    sudo python3 md_agent.py --iface enp101s0f1 --expiry-ms 50 --q-th 2 --verbose
 
 决策（可改）：
     path_level <= 8（越低越差） -> PORT_REDIRECT，egress_port=--redirect-port
@@ -19,70 +19,37 @@ import argparse
 import socket
 import struct
 import sys
-import time
+from pathlib import Path
 
-import md_contract
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-TYPE_CTX_REPORT = 0x5555
-TYPE_ACTION_LABEL = 0x4444
-
-PROTO_VERSION = 1
-MSG_CTX_REPORT = 1
-MSG_ACTION_LABEL = 1
-MSG_LABEL_REVOKE = 2
-SWITCH_ID = 1
-
-FUNC_NOOP = 0
-FUNC_PRIORITY_SET = 2
-FUNC_PORT_REDIRECT = 3
-FUNC_MEASURE = 6
-
-TICKS_PER_MS = 1000000 / 65536.0
+from tools import md_contract
+from proto import ActionLabel, CtxReport, ProtoError, ms_to_ticks as protocol_ms_to_ticks
+from proto.constants import (
+    CTX_REPORT_LEN, FLOW_ID_WILDCARD, FUNC_MEASURE, FUNC_NOOP,
+    FUNC_PORT_REDIRECT, FUNC_PRIORITY_SET, MSG_ACTION_LABEL, MSG_LABEL_REVOKE,
+    TYPE_ACTION_LABEL, TYPE_CTX_REPORT,
+)
 
 
 def ms_to_ticks(ms: float) -> int:
-    return max(1, min(0xFFFE, int(round(ms * TICKS_PER_MS))))
+    return max(1, min(0xFFFE, protocol_ms_to_ticks(ms)))
 
 
-def decode_report(b: bytes) -> dict:
-    """14 字节 ctx_report_t -> dict（字段顺序见 proto/constants.py）。"""
-    ver_msg, flags, flow, ql, pr, ctx, ts, rsv1 = struct.unpack("!BBHBBIHH", b)
-    return {
-        "version": ver_msg >> 4,
-        "msg_type": ver_msg & 0xF,
-        "flags": flags,
-        "flow_id": flow,
-        "queue_level": ql >> 4,
-        "load_level": ql & 0xF,
-        "path_level": pr >> 4,
-        "rsv0": pr & 0xF,
-        "context_id": ctx,
-        "timestamp": ts,
-        "pkt_seq": rsv1,   # 2026-10-31：_rsv1 复用为每流包序号
-    }
+def decode_report(data: bytes) -> dict:
+    return CtxReport.decode(data, strict=False).to_dict()
 
 
 def encode_label(flow_id: int, function_id: int, context_id: int,
                  action_id: int = 0, priority: int = 0,
                  egress_port: int = 0, expiry: int = 0,
                  sequence: int = 0, msg_type: int = MSG_ACTION_LABEL) -> bytes:
-    """24 字节 action_label_t（crc16 填 0，P4 不校验）。"""
-    out = bytearray(24)
-    out[0] = (PROTO_VERSION << 4) | (msg_type & 0xF)
-    out[1] = 0                                  # flags
-    out[2] = SWITCH_ID
-    out[3] = 0                                  # epoch
-    struct.pack_into("!H", out, 4, flow_id)
-    out[6] = function_id
-    struct.pack_into("!I", out, 7, context_id)
-    out[11] = action_id
-    out[12] = priority
-    out[13] = egress_port
-    # 14..15 rsv0 = 0
-    struct.pack_into("!I", out, 16, sequence)
-    struct.pack_into("!H", out, 20, expiry)
-    # 22..23 crc16 = 0
-    return bytes(out)
+    return ActionLabel(
+        flow_id=flow_id, function_id=function_id, context_id=context_id,
+        action_id=action_id, priority=priority, egress_port=egress_port,
+        expiry=expiry, sequence=sequence, msg_type=msg_type,
+    ).encode(compute_crc=False)
 
 
 def decide(rep: dict, q_th: int, l_th: int, redirect_port: int = 172) -> tuple:
@@ -136,14 +103,14 @@ def main() -> int:
     n_rep = n_lbl = 0
     while True:
         frame, _addr = sock.recvfrom(65535)
-        if len(frame) < 14 + 14:
+        if len(frame) < 14 + CTX_REPORT_LEN:
             continue
         if struct.unpack("!H", frame[12:14])[0] != TYPE_CTX_REPORT:
             continue
 
         try:
-            rep = decode_report(frame[14:28])
-        except Exception as ex:
+            rep = decode_report(frame[14:14 + CTX_REPORT_LEN])
+        except ProtoError as ex:
             print("[agent] 解码失败:", repr(ex))
             continue
 
@@ -151,7 +118,7 @@ def main() -> int:
         #   P4 对未登记包默认 flow_id=0xFFFF、slot=0；如果这里回发
         #   flow_id=0xFFFF 的标签，它会落进 slot 0 并匹配所有未登记流。
         #   简单实验里直接跳过，不为未登记流签发任何标签。
-        if rep["flow_id"] == 0xFFFF:
+        if rep["flow_id"] == FLOW_ID_WILDCARD:
             if args.verbose:
                 print("[agent] skip unregistered flow_id=0xFFFF")
             continue
@@ -180,7 +147,7 @@ def main() -> int:
         # ★ 任务书 week1：context 变了，先让交换机清空动作缓存、只做正常转发，
         #   直到新标签到达。用协议里现成的 REVOKE（msg_type=2）实现，不占 stage。
         if not args.no_revoke:
-            revoke = encode_label(flow_id=rep["flow_id"], function_id=0,
+            revoke = encode_label(flow_id=rep["flow_id"], function_id=FUNC_NOOP,
                                   context_id=rep["context_id"],
                                   msg_type=MSG_LABEL_REVOKE)
             sock.send(eth + revoke)

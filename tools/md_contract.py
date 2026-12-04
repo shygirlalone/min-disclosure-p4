@@ -6,6 +6,12 @@ import json
 from pathlib import Path
 import re
 import socket
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from proto.constants import FUNC_MEASURE, FUNC_NOOP, FUNC_PORT_REDIRECT, FUNC_PRIORITY_SET
 
 
 def validate(grant):
@@ -35,10 +41,10 @@ def validate(grant):
                 raise ValueError("action must be [function_id, action_id, priority, egress_port]")
             function, action_id, priority, egress = action
             if not (
-                action == [0, 0, 0, 0]
-                or function == 2 and action_id == egress == 0 and 0 <= priority <= 7
-                or function == 3 and action_id == priority == 0 and 0 <= egress <= 255
-                or function == 6 and action_id in (0, 1) and priority == egress == 0
+                action == [FUNC_NOOP, 0, 0, 0]
+                or function == FUNC_PRIORITY_SET and action_id == egress == 0 and 0 <= priority <= 7
+                or function == FUNC_PORT_REDIRECT and action_id == priority == 0 and 0 <= egress <= 255
+                or function == FUNC_MEASURE and action_id in (0, 1) and priority == egress == 0
             ):
                 raise ValueError("unsupported or invalid action")
             if tuple(action) in seen:
