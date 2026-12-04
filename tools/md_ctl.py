@@ -25,6 +25,8 @@ import json
 import os
 import sys
 
+import md_contract
+
 
 def _bootstrap_bfrt() -> bool:
     """不依赖 source set_sde.bash：自己扫 $SDE_INSTALL 和 /root/bf-sde-*/install。"""
@@ -271,12 +273,41 @@ def reset_ing(info, target, P, slots=16):
     clear_cms(info, target, P)
 
 
+def install_contract(table, target, program, grant):
+    source = int(grant["server_mac"].replace(":", ""), 16)
+    keys, data = [], []
+    for flow, actions in grant["flows"].items():
+        for msg_type, action in [(1, action) for action in actions] + [(2, [0, 0, 0, 0])]:
+            function, action_id, priority, port = action
+            keys.append(table.make_key([
+                gc.KeyTuple("ig_intr_md.ingress_port", grant["ingress_port"]),
+                gc.KeyTuple("hdr.ethernet.srcAddr", source),
+                gc.KeyTuple("hdr.action_label.switch_id", 1),
+                gc.KeyTuple("hdr.action_label.version", 1),
+                gc.KeyTuple("hdr.action_label.msg_type", msg_type),
+                gc.KeyTuple("hdr.action_label.flow_id", int(flow)),
+                gc.KeyTuple("hdr.action_label.function_id", function),
+                gc.KeyTuple("hdr.action_label.action_id", action_id),
+                gc.KeyTuple("hdr.action_label.priority", priority),
+                gc.KeyTuple("hdr.action_label.egress_port", port),
+            ]))
+            name = "ing_type_label" if msg_type == 1 else "ing_type_revoke"
+            data.append(table.make_data([], action_name="MyIngress." + name))
+    try:
+        table.entry_add(target, key_list=keys, data_list=data, p4_name=program)
+    except Exception:
+        table.entry_del(target, p4_name=program)
+        raise
+    print("contract: installed {} entries".format(len(keys)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prog", default="min_disc")
     ap.add_argument("--bfrt-server", default="localhost:50052")
     ap.add_argument("--server-ip", required=True)
     ap.add_argument("--flows-file", default=None, help="五元组 JSON（装了才会区分流）")
+    ap.add_argument("--contract", help="装入 Week3 静态授权，需同时提供 --flows-file")
     ap.add_argument("--th-queue", type=int, default=None, help="队列阈值：level >= th 违规；16=禁用")
     ap.add_argument("--th-load", type=int, default=None, help="负载阈值：level >= th 违规；16=禁用")
     # ★ 路径判据是 p < th 才违规，所以禁用值是 0
@@ -300,6 +331,20 @@ def main():
     ap.add_argument("--dump-egress", action="store_true",
                     help="看 egress 的 reg_ctx_last / reg_ver / reg_rep_ver（判断判决是否已锁存）")
     args = ap.parse_args()
+    grant = None
+    if args.contract:
+        if not args.flows_file:
+            ap.error("--contract requires --flows-file")
+        try:
+            grant = md_contract.load(args.contract)
+            with open(args.flows_file, encoding="utf-8") as source:
+                flows = json.load(source)
+            if not isinstance(flows, list) or not 1 <= len(flows) <= 15:
+                raise ValueError("expected 1..15 flows")
+            if any(int(flow) > len(flows) for flow in grant["flows"]):
+                raise ValueError("contract references a flow missing from --flows-file")
+        except (ValueError, OSError) as exc:
+            ap.error(str(exc))
 
     # ★ 2026-10-31：兼容旧脚本里的禁用值 255。判决用 8 位减法，
     #   level(0..15) - 255 回绕到 1..16，反而落在“恒违规”区间；
@@ -314,6 +359,11 @@ def main():
     info = client.bfrt_info_get(args.prog)
     target = gc.Target(device_id=0, pipe_id=0xFFFF)
     P = args.prog
+    contract_table = None
+    if args.flows_file:
+        contract_table = info.table_get("pipe.MyIngress.ing_label_type")
+        if next(contract_table.entry_get(target, None, {"from_hw": False}, p4_name=P), None):
+            raise SystemExit("合同表已有条目。请在程序冷启动后变更流映射和合同。")
 
     # ---- report_dst ----
     add(None, info, target, P, "pipe.MyEgress.report_dst",
@@ -363,8 +413,12 @@ def main():
 
     # ---- flows ----
     if args.flows_file:
-        flows = json.load(open(args.flows_file, encoding="utf-8"))
+        if grant is None:
+            with open(args.flows_file, encoding="utf-8") as source:
+                flows = json.load(source)
         install_flows(info, target, P, flows)
+    if grant is not None:
+        install_contract(contract_table, target, P, grant)
         print(f"flow_key: 装好 {len(flows)} 条流（flow_id=1..{len(flows)}，slot 同值）")
 
     # ---- 查询 ----

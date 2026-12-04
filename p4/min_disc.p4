@@ -237,17 +237,27 @@ control MyIngress(inout headers hdr,
     // ★ 与 egress 的判定表同语义；两边白名单必须一致（md/01 §2）。
     action ing_type_label()  { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w0; }
     action ing_type_revoke() { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w1; }
-    action ing_type_bad()    { meta.ing_type_ok = 1w0; meta.ing_is_revoke = 1w0; }
+    action ing_type_bad() {
+        meta.ing_type_ok = 1w0;
+        meta.ing_is_revoke = 1w0;
+        ig_dprsr_md.drop_ctl = 1;
+    }
+    // Week3: exact permissions populated by the control plane.
+    // Denied labels stop here, before either pipeline can update its cache.
     table ing_label_type {
-        key = { hdr.action_label.switch_id : exact;
-                hdr.action_label.msg_type  : exact; }
+        key = { ig_intr_md.ingress_port      : exact;
+                hdr.ethernet.srcAddr         : exact;
+                hdr.action_label.switch_id   : exact;
+                hdr.action_label.version     : exact;
+                hdr.action_label.msg_type    : exact;
+                hdr.action_label.flow_id     : exact;
+                hdr.action_label.function_id : exact;
+                hdr.action_label.action_id   : exact;
+                hdr.action_label.priority    : exact;
+                hdr.action_label.egress_port : exact; }
         actions = { ing_type_label; ing_type_revoke; ing_type_bad; }
-        size = 8;
-        default_action = ing_type_bad;
-        const entries = {
-            (8w1, MSG_ACTION_LABEL) : ing_type_label();
-            (8w1, MSG_LABEL_REVOKE) : ing_type_revoke();
-        }
+        size = 256;
+        const default_action = ing_type_bad();
     }
 
     // function 白名单：全部已实现功能都接受（包括 egress 执行的）。
@@ -346,6 +356,7 @@ control MyIngress(inout headers hdr,
 
     apply {
         // ★ 选路默认值：与部署前逐比特一致（回环到入口端口）。
+        ig_dprsr_md.drop_ctl = 0;
         ig_tm_md.ucast_egress_port = ig_intr_md.ingress_port;
         ig_tm_md.qid = 0;                      // ★ 补默认值：否则无动作时 qid 未初始化
         meta.now_tick = ig_prsr_md.global_tstamp[31:16];
@@ -407,7 +418,7 @@ control MyIngress(inout headers hdr,
                     }
                 }
             }
-            // 校验不过：ingress 一个寄存器都不写；包仍交给 egress 处理。
+            // 未授权标签在 ingress 丢弃，授权标签继续由 egress 消费。
 
         } else if (hdr.ipv4.isValid() && hdr.tcp.isValid()) {
             /* ============================================================
@@ -1019,7 +1030,8 @@ control MyEgress(inout headers hdr,
                             // ★ D29：不再做版本绑定校验（不读 reg_ver）。
                             //   旧标签可能覆盖同槽位的新标签，但数据面 exec_decide
                             //   用 ver_xor / expired / flow_xor 复核，不会误执行。
-                            meta.label_ctx_id = hdr.action_label.context_id;
+                            // Context bits must not change the authorized function word.
+                            meta.label_ctx_id = (bit<32>)hdr.action_label.context_id[15:0];
 
                             // ⑧ 标签字 = 常量(func|valid) | context_id（单次或，D27）
                             meta.label_word = meta.func_word | meta.label_ctx_id;

@@ -119,6 +119,8 @@ python3 tools/md_ctl.py --prog min_disc --server-ip <server-ip> \
 
 ## 文档
 
+- [Week3 服务器授权与交换机核查](md/10-week3-contract.md)
+
 - `md/00-overview.md`：课题背景与 Week1 范围
 - `md/01-protocol-spec.md`：字节级字段表与状态机（**单一真源**）
 - `md/02-design-decisions.md`：设计决策与被否决方案

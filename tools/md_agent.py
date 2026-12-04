@@ -21,6 +21,8 @@ import struct
 import sys
 import time
 
+import md_contract
+
 TYPE_CTX_REPORT = 0x5555
 TYPE_ACTION_LABEL = 0x4444
 
@@ -114,12 +116,20 @@ def main() -> int:
     ap.add_argument("--no-revoke", action="store_true",
                     help="不先发 REVOKE（默认会发：收到上报先清缓存，再下发新动作）")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--contract", help="收到的 Week3 授权 JSON")
     args = ap.parse_args()
+    try:
+        grant = md_contract.load(args.contract) if args.contract else None
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
     if not 0 <= args.redirect_port <= 255:
         ap.error("--redirect-port 必须在 0..255（标签的 egress_port 是 8 位）")
 
     sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
     sock.bind((args.iface, 0))
+    source_mac = sock.getsockname()[4]
+    if grant is not None and source_mac.hex() != grant["server_mac"].replace(":", "").lower():
+        ap.error("接口 MAC 与合同 server_mac 不一致")
     print(f"[agent] listening on {args.iface}, expiry={args.expiry_ms}ms "
           f"(q_th={args.q_th}, l_th={args.l_th})")
 
@@ -155,10 +165,16 @@ def main() -> int:
         else:
             fn, act, pri, port = decide(rep, args.q_th, args.l_th,
                                         args.redirect_port)
+        if grant is not None:
+            allowed = grant["flows"].get(str(rep["flow_id"]), [])
+            if [fn, act, pri, port] not in allowed:
+                if args.verbose:
+                    print("[agent] skip action outside contract for flow", rep["flow_id"])
+                continue
         expiry = ms_to_ticks(args.expiry_ms)
 
         dst_mac = frame[6:12]      # 交换机口 MAC（上报帧的源）
-        src_mac = frame[0:6]       # 本机 MAC（上报帧的目的）
+        src_mac = source_mac if grant is not None else frame[0:6]
         eth = dst_mac + src_mac + struct.pack("!H", TYPE_ACTION_LABEL)
 
         # ★ 任务书 week1：context 变了，先让交换机清空动作缓存、只做正常转发，
