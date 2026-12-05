@@ -164,10 +164,13 @@ def dump_regs(info, target, P):
         nz = {}
         for i in range(16):
             key = tbl.make_key([gc.KeyTuple("$REGISTER_INDEX", i)])
-            for d, _ in tbl.entry_get(target, [key], {"from_hw": True}, p4_name=P):
-                v = next((x for k, x in d.to_dict().items() if k.startswith("MyIngress")), 0)
-                if v:
-                    nz[i] = v
+            try:
+                for d, _ in tbl.entry_get(target, [key], {"from_hw": True}, p4_name=P):
+                    v = next((x for k, x in d.to_dict().items() if k.startswith("MyIngress")), 0)
+                    if v:
+                        nz[i] = v
+            except Exception:
+                continue   # 该下标还没被写过（Entry not found）
         print(f"  {name}: {nz if nz else '(全 0)'}")
 
 
