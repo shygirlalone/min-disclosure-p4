@@ -60,8 +60,13 @@
   （同一 10 元组铺 256 条）。
   后续应二选一：① 在 P4 里加寄存器读出真实 `ingress_port` 并固定下来；
   ② 把 `ingress_port` 从合同表 key 里去掉，只按源 MAC + 流 + 功能 + 动作匹配（推荐，语义同样成立）。
+- **已加 `reg_dbg_port`（2026-12-05）**：ingress 每收到一个标签包就把 `ig_intr_md.ingress_port`
+  写进该寄存器 slot 0，用 `md_ctl --dump-regs` 直接读出来，用来一次定死真实端口。
+- **`md_ctl --contract-ports`**：可一次给多个 dev port 铺同一份合同（例如
+  `--contract-ports 20,148,164,172`），避免反复冷启动；注意表 size 上限 256，
+  端口数 × 动作数不能超。
 - 标签 `expiry` 合法区间是 `0..0x7FFF`；`0xFFFF` 表示永不过期。
-  `proto/timebase.py` 的 `ms_to_ticks` 上限写成 `0xFFFE`，会落在非法区间导致标签被判过期，**待修**为 `0x7FFE`。
+  `tools/md_agent.py` 的 `ms_to_ticks` 上限已修为 `0x7FFF`（旧值 `0xFFFE` 会落到非法区间）。
 
 ## 权限边界
 
