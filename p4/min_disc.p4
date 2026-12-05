@@ -137,6 +137,15 @@ control MyIngress(inout headers hdr,
     // ---- Week2 S2（小邹加）：priority 单独一个寄存器（照 D27：拆分，写入零运算）----
     Register<bit<32>, bit<8>>(16) reg_ing_pri;
 
+    // ★ 调试：记录最近一个标签包到达的 dev port（用于校准合同表 ingress_port key）
+    Register<bit<32>, bit<8>>(4) reg_dbg_port;
+    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_dbg_port) dbg_port_set = {
+        void apply(inout bit<32> v, in bit<32> x, out bit<32> out_v) {
+            v = x;
+            out_v = x;
+        }
+    };
+
     // ---- Week2 S3（小邹加）：两个 sketch，action_id=0/1 指定本流进哪个（5+5 分桶）----
     // 下标 = flow_id[4:0]；10 条流 0x01~0x0A 互不相同 -> 各占一格，无碰撞。
     Register<bit<32>, bit<5>>(32) reg_ing_cms0;
@@ -367,6 +376,9 @@ control MyIngress(inout headers hdr,
              *  ★ 处理完**不丢弃**，照常交给 egress：
              *    egress 还要做 Week1 的版本校验、落它自己那份缓存、再丢包。
              * ============================================================ */
+            // ★ 调试：先记下本标签包从哪个 dev port 进来
+            dbg_port_set.execute(8w0, (bit<32>)ig_intr_md.ingress_port);
+
             // 槽位：标签携带的 flow_id → 控制面下发的槽位（D27）
             slot_map_ing_lbl.apply();
 

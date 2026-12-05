@@ -155,7 +155,7 @@ def clear_cms(info, target, P):
 
 
 def dump_regs(info, target, P):
-    for name in ("reg_ing_lbl", "reg_ing_dl", "reg_ing_flow", "reg_ing_port", "reg_ing_pri"):
+    for name in ("reg_ing_lbl", "reg_ing_dl", "reg_ing_flow", "reg_ing_port", "reg_ing_pri", "reg_dbg_port"):
         try:
             tbl = info.table_get(f"pipe.MyIngress.{name}")
         except Exception as ex:
@@ -273,32 +273,40 @@ def reset_ing(info, target, P, slots=16):
     clear_cms(info, target, P)
 
 
-def install_contract(table, target, program, grant):
+def install_contract(table, target, program, grant, ports=None):
+    """把合同装成 (port, mac, flow, function, action, priority, egress) 的精确表。
+
+    ports=None 时只用 grant["ingress_port"]；给定列表则对每个端口各铺一份
+    （用于端口未知/多入口场景，注意表 size 上限 256）。
+    """
     source = int(grant["server_mac"].replace(":", ""), 16)
+    ports = ports or [grant["ingress_port"]]
     keys, data = [], []
     for flow, actions in grant["flows"].items():
-        for msg_type, action in [(MSG_ACTION_LABEL, action) for action in actions] + [(MSG_LABEL_REVOKE, [FUNC_NOOP, 0, 0, 0])]:
-            function, action_id, priority, port = action
-            keys.append(table.make_key([
-                gc.KeyTuple("ig_intr_md.ingress_port", grant["ingress_port"]),
-                gc.KeyTuple("hdr.ethernet.srcAddr", source),
-                gc.KeyTuple("hdr.action_label.switch_id", SWITCH_ID),
-                gc.KeyTuple("hdr.action_label.version", PROTO_VERSION),
-                gc.KeyTuple("hdr.action_label.msg_type", msg_type),
-                gc.KeyTuple("hdr.action_label.flow_id", int(flow)),
-                gc.KeyTuple("hdr.action_label.function_id", function),
-                gc.KeyTuple("hdr.action_label.action_id", action_id),
-                gc.KeyTuple("hdr.action_label.priority", priority),
-                gc.KeyTuple("hdr.action_label.egress_port", port),
-            ]))
-            name = "ing_type_label" if msg_type == MSG_ACTION_LABEL else "ing_type_revoke"
-            data.append(table.make_data([], action_name="MyIngress." + name))
+        for port in ports:
+            todo = [(MSG_ACTION_LABEL, a) for a in actions] + [(MSG_LABEL_REVOKE, [FUNC_NOOP, 0, 0, 0])]
+            for msg_type, action in todo:
+                function, action_id, priority, egress = action
+                keys.append(table.make_key([
+                    gc.KeyTuple("ig_intr_md.ingress_port", port),
+                    gc.KeyTuple("hdr.ethernet.srcAddr", source),
+                    gc.KeyTuple("hdr.action_label.switch_id", SWITCH_ID),
+                    gc.KeyTuple("hdr.action_label.version", PROTO_VERSION),
+                    gc.KeyTuple("hdr.action_label.msg_type", msg_type),
+                    gc.KeyTuple("hdr.action_label.flow_id", int(flow)),
+                    gc.KeyTuple("hdr.action_label.function_id", function),
+                    gc.KeyTuple("hdr.action_label.action_id", action_id),
+                    gc.KeyTuple("hdr.action_label.priority", priority),
+                    gc.KeyTuple("hdr.action_label.egress_port", egress),
+                ]))
+                name = "ing_type_label" if msg_type == MSG_ACTION_LABEL else "ing_type_revoke"
+                data.append(table.make_data([], action_name="MyIngress." + name))
     try:
         table.entry_add(target, key_list=keys, data_list=data, p4_name=program)
     except Exception:
         table.entry_del(target, p4_name=program)
         raise
-    print("contract: installed {} entries".format(len(keys)))
+    print("contract: installed {} entries ({} ports)".format(len(keys), len(ports)))
 
 
 def main():
@@ -308,6 +316,8 @@ def main():
     ap.add_argument("--server-ip", required=True)
     ap.add_argument("--flows-file", default=None, help="五元组 JSON（装了才会区分流）")
     ap.add_argument("--contract", help="装入 Week3 静态授权，需同时提供 --flows-file")
+    ap.add_argument("--contract-ports", default=None,
+                    help="合同表要铺的 ingress dev port（逗号分隔）；默认只用 grant 里的 ingress_port")
     ap.add_argument("--th-queue", type=int, default=None, help="队列阈值：level >= th 违规；16=禁用")
     ap.add_argument("--th-load", type=int, default=None, help="负载阈值：level >= th 违规；16=禁用")
     # ★ 路径判据是 p < th 才违规，所以禁用值是 0
@@ -418,7 +428,10 @@ def main():
                 flows = json.load(source)
         install_flows(info, target, P, flows)
     if grant is not None:
-        install_contract(contract_table, target, P, grant)
+        ports = None
+        if args.contract_ports:
+            ports = [int(x) for x in args.contract_ports.split(",") if x.strip()]
+        install_contract(contract_table, target, P, grant, ports)
         print(f"flow_key: 装好 {len(flows)} 条流（flow_id=1..{len(flows)}，slot 同值）")
 
     # ---- 查询 ----
