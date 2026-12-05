@@ -23,11 +23,15 @@ import time
 
 TYPE_CTX_REPORT = 0x5555
 TYPE_ACTION_LABEL = 0x4444
+TYPE_PERMIT = 0x7777   # 贡献3：控制面 -> 服务器的许可证（UDP 载荷）
 
 PROTO_VERSION = 1
 MSG_CTX_REPORT = 1
 MSG_ACTION_LABEL = 1
 MSG_LABEL_REVOKE = 2
+MSG_PERMIT = 1
+MSG_PERMIT_GRANT = 1
+MSG_PERMIT_REVOKE = 2
 SWITCH_ID = 1
 
 FUNC_NOOP = 0
@@ -36,10 +40,52 @@ FUNC_PORT_REDIRECT = 3
 FUNC_MEASURE = 6
 
 TICKS_PER_MS = 1000000 / 65536.0
+TICKS_PER_S = TICKS_PER_MS * 1000
 
 
 def ms_to_ticks(ms: float) -> int:
     return max(1, min(0xFFFE, int(round(ms * TICKS_PER_MS))))
+
+
+# ---- 贡献3：本机持有的许可证 ----
+CAP = {"mask": None, "deadline": 0.0, "quota": 0, "seq": -1}
+
+
+def permit_allows(fn: int) -> bool:
+    """当前许可证是否允许 function_id = fn。未收到许可证时返回 True（宽松模式）。"""
+    if CAP["mask"] is None:
+        return True
+    if time.monotonic() > CAP["deadline"]:
+        return False
+    return bool((CAP["mask"] >> fn) & 1)
+
+
+def permit_listener(port: int, verbose: bool = False):
+    """监听控制面发来的许可证（UDP），更新 CAP。"""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("0.0.0.0", port))
+    if verbose:
+        print(f"[agent] permit listener on udp/{port}")
+    while True:
+        data, _ = sock.recvfrom(2048)
+        try:
+            from perm_proto import unpack_permit
+            p = unpack_permit(data)
+        except Exception as ex:
+            print("[agent] 许可证解码失败:", repr(ex))
+            continue
+        if not p["crc_ok"]:
+            print("[agent] 许可证 crc 校验失败，丢弃")
+            continue
+        if p["msg_type"] == MSG_PERMIT_GRANT:
+            CAP.update(mask=p["func_mask"],
+                       deadline=time.monotonic() + p["expiry_ticks"] / TICKS_PER_S,
+                       quota=p["quota"], seq=p["sequence"])
+            print(f"[agent] 收到许可证 funcs={p['functions']} "
+                  f"validity={p['expiry_ticks'] / TICKS_PER_S:.0f}s quota={p['quota']}")
+        elif p["msg_type"] == MSG_PERMIT_REVOKE:
+            CAP.update(mask=0)
+            print("[agent] 许可证已撤销")
 
 
 def decode_report(b: bytes) -> dict:
@@ -114,9 +160,17 @@ def main() -> int:
     ap.add_argument("--no-revoke", action="store_true",
                     help="不先发 REVOKE（默认会发：收到上报先清缓存，再下发新动作）")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--permit-port", type=int, default=9999,
+                    help="监听控制面许可证的 UDP 端口")
+    ap.add_argument("--require-permit", action="store_true",
+                    help="严格模式：没有许可证或功能不在许可证里就不发标签")
     args = ap.parse_args()
     if not 0 <= args.redirect_port <= 255:
         ap.error("--redirect-port 必须在 0..255（标签的 egress_port 是 8 位）")
+
+    import threading
+    threading.Thread(target=permit_listener, args=(args.permit_port, args.verbose),
+                     daemon=True).start()
 
     sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
     sock.bind((args.iface, 0))
@@ -155,6 +209,16 @@ def main() -> int:
         else:
             fn, act, pri, port = decide(rep, args.q_th, args.l_th,
                                         args.redirect_port)
+        # ★ 贡献3：服务器侧自查——只发许可证允许的功能
+        if not permit_allows(fn):
+            if args.require_permit:
+                if args.verbose:
+                    print(f"[agent] DENIED flow={rep['flow_id']} func={fn} "
+                          f"(许可证 mask={CAP['mask']})")
+                continue
+            else:
+                print(f"[agent] WARN 未授权 func={fn}，但未开 --require-permit，仍发送")
+
         expiry = ms_to_ticks(args.expiry_ms)
 
         dst_mac = frame[6:12]      # 交换机口 MAC（上报帧的源）

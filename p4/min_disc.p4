@@ -250,6 +250,23 @@ control MyIngress(inout headers hdr,
         }
     }
 
+    // ===================== ★ 贡献3：来源 × 功能 授权表 =====================
+    // 控制面（tools/perm_ctl.py）下发“哪台服务器可以用哪个功能”；
+    // 没配 = 拒绝（default_action），标签包在 ingress 直接丢。
+    // ★ REVOKE 的 function_id 为 0，因此也要给 (src, 0) 配一条，
+    //   否则合法服务器发不出 REVOKE（perm_ctl 默认一并写）。
+    action auth_pass() { meta.auth_ok = 1w1; }
+    action auth_deny() { meta.auth_ok = 1w0; }
+    table auth_check {
+        // ★ 标签包只有 ethernet + action_label，没有 IPv4 头，
+        //   所以“来源”用源 MAC（= 服务器网卡），不是 IP。
+        key = { hdr.ethernet.srcAddr          : exact;
+                hdr.action_label.function_id : exact; }
+        actions = { auth_pass; auth_deny; }
+        size = 128;
+        default_action = auth_deny;
+    }
+
     // function 白名单：全部已实现功能都接受（包括 egress 执行的）。
     // ★ 接受不等于执行：本 block 只在 exec_decide 里执行 PORT_REDIRECT，
     //   其余功能落缓存后即完成「覆盖旧动作」的语义。
@@ -360,7 +377,9 @@ control MyIngress(inout headers hdr,
             slot_map_ing_lbl.apply();
 
             ing_label_type.apply();
+            auth_check.apply();
             if (meta.ing_type_ok == 1) {
+              if (meta.auth_ok == 1) {
                 if (meta.ing_is_revoke == 1) {
                     // REVOKE：清本槽的 ingress 缓存（valid=0），
                     // 对应任务书 week1「上报后清空寄存器，直到收到新标签，期间只正常转发」。
@@ -406,6 +425,10 @@ control MyIngress(inout headers hdr,
                         }
                     }
                 }
+              } else {
+                  // ★ 未授权来源/功能：直接丢，不再交给 egress
+                  ig_dprsr_md.drop_ctl = 1w1;
+              }
             }
             // 校验不过：ingress 一个寄存器都不写；包仍交给 egress 处理。
 
