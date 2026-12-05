@@ -44,3 +44,56 @@
 - 交换机以物理入口 dev port 和源 MAC 识别实验室服务器。UDP 的控制面来源也按 IP 校验。部署假设管理网可信、数据入口专用，当前没有密码学身份认证。
 - 授权匹配包含消息类型、协议版本、交换机 ID、流 ID、功能和动作参数。REVOKE 仅限合同内流。拒绝发生在 ingress，进入任何标签缓存写入之前。
 - 本版覆盖任务书的权限发送和来源、功能核查。服务器自主申请、合同到期、上下文授权、流量配额和标签更新限速留待后续。标签有效期继续走现有协议。
+
+## 补充实现（2026-12-05）：主动申请 / 有效期 / 配额 / 更新频率
+
+原版只做「控制面推合同 + 交换机核对」。以下四项补在 Python 侧，**不改 P4、不占 stage**。
+
+### 1. 服务器主动申请（request / serve）
+
+```bash
+# 控制面：按策略签发（policy 决定允许的功能、优先级上限、有效期、配额、频率）
+python3 tools/md_contract.py serve tools/contract.policy.example.json --bind-ip "$CTRL_IP"
+
+# 服务器：发申请，收到裁剪后的合同
+python3 tools/md_contract.py request tools/contract.request.example.json \
+    granted.json --controller-ip "$CTRL_IP"
+```
+
+- 请求只需要 `server_mac` + `flows`（想要的动作）；
+- 控制面按 `servers[mac]` 查策略，**求交集**：功能不在 `functions` 里的丢弃、`PRIORITY_SET` 优先级超过 `max_priority` 的丢弃；
+- 一个允许的动作都不剩 → 拒绝，不签发；
+- `ingress_port` 由策略决定，服务器不能自选。
+
+### 2. 合同有效期 / 配额 / 更新频率（agent 侧）
+
+合同里三个可选字段，缺省即不限制：
+
+```json
+{"validity_s": 300, "quota": 5000, "update_rate": 2000}
+```
+
+| 字段 | 语义 | 超限行为 |
+|---|---|---|
+| `validity_s` | 从 agent 加载时刻起算的有效期 | 到期后**停止发送**并退出 |
+| `quota` | 允许发送的标签总条数 | 用完后跳过，不再发 |
+| `update_rate` | 每秒最多发多少条（滑动 1 秒窗口） | 超频的包被跳过 |
+
+被拦时会打印 `[agent] limit hit (expired|quota|rate)`（`--verbose` 下带流号）。
+
+> 为什么放 agent 侧：交换机侧做配额/令牌桶需要额外寄存器 + stage（当前 12 级已满）。
+> 论文里如实写「有效期/配额/频率由服务器自律，交换机强制来源、流、功能与动作参数」。
+
+### 3. 复验清单
+
+| # | 操作 | 期望 |
+|---|---|---|
+| 1 | 空授权表打流 | 缓存不写（已有记录） |
+| 2 | 装合同后打流 | 读回 `PRIORITY_SET` + 优先级 3（已有记录） |
+| 3 | 合同只允许 `priority=1`，agent 候选 3 | agent 打印 skip，缓存不更新 |
+| 4 | 合同允许 `PRIORITY(1)`，却手工发 `PRIORITY(3)` | 交换机 10 元组不匹配 → 丢 |
+| 5 | `validity_s=5`，打流 10 秒 | 约 5 秒后 agent 停止并退出 |
+| 6 | `quota=100`，持续打流 | 第 101 条起被跳过 |
+| 7 | `update_rate=10`，高速打流 | 每秒最多 10 条标签 |
+
+用例 3/4 是「双保险」的关键：3 证明服务器守规矩，4 证明交换机不信服务器。

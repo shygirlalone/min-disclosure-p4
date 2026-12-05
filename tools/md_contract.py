@@ -14,11 +14,28 @@ if not __package__:
 from proto.constants import FUNC_MEASURE, FUNC_NOOP, FUNC_PORT_REDIRECT, FUNC_PRIORITY_SET
 
 
+REQUIRED_KEYS = {"server_mac", "ingress_port", "flows"}
+OPTIONAL_KEYS = {"validity_s", "quota", "update_rate"}
+
+
 def validate(grant):
-    if not isinstance(grant, dict) or set(grant) != {
-        "server_mac", "ingress_port", "flows"
-    }:
+    if not isinstance(grant, dict) or not REQUIRED_KEYS <= set(grant):
         raise ValueError("expected server_mac, ingress_port and flows")
+    unknown = set(grant) - REQUIRED_KEYS - OPTIONAL_KEYS
+    if unknown:
+        raise ValueError("unknown contract keys: {}".format(sorted(unknown)))
+    if "validity_s" in grant:
+        v = grant["validity_s"]
+        if type(v) is not int or v < 0:
+            raise ValueError("validity_s must be a non-negative int")
+    if "quota" in grant:
+        q = grant["quota"]
+        if type(q) is not int or q < 0:
+            raise ValueError("quota must be a non-negative int")
+    if "update_rate" in grant:
+        r = grant["update_rate"]
+        if type(r) not in (int, float) or r < 0:
+            raise ValueError("update_rate must be a non-negative number")
     mac = grant["server_mac"]
     if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}", mac):
         raise ValueError("invalid server MAC")
@@ -60,9 +77,91 @@ def load(path):
     return validate(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
+def load_policy(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    servers = data.get("servers")
+    if not isinstance(servers, dict) or not servers:
+        raise ValueError("policy must contain a non-empty servers map")
+    return servers
+
+
+def build_grant(policy_entry, request):
+    """按策略裁剪请求：只保留允许的功能、且优先级不超过上限。"""
+    funcs = set(policy_entry.get("functions", []))
+    pri_max = int(policy_entry.get("max_priority", 7))
+    flows = {}
+    for flow, actions in request["flows"].items():
+        kept = []
+        for fn, act, pri, egress in actions:
+            if fn not in funcs:
+                continue
+            if fn == FUNC_PRIORITY_SET and pri > pri_max:
+                continue
+            kept.append([fn, act, pri, egress])
+        if kept:
+            flows[flow] = kept
+    if not flows:
+        raise ValueError("request has no action allowed by policy")
+    grant = {
+        "server_mac": request["server_mac"],
+        "ingress_port": policy_entry["ingress_port"],
+        "flows": flows,
+    }
+    for key in ("validity_s", "quota", "update_rate"):
+        if key in policy_entry:
+            grant[key] = policy_entry[key]
+    return validate(grant)
+
+
+def serve(policy_path, bind_ip, port, timeout=300):
+    servers = load_policy(policy_path)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind((bind_ip, port))
+        sock.settimeout(timeout)
+        print("policy server on {}:{}".format(bind_ip, port), flush=True)
+        while True:
+            payload, peer = sock.recvfrom(65535)
+            try:
+                request = validate_loose(json.loads(payload.decode("utf-8")))
+                entry = servers.get(request["server_mac"].lower()) or servers.get(request["server_mac"])
+                if entry is None:
+                    raise ValueError("server not in policy")
+                grant = build_grant(entry, request)
+            except (ValueError, KeyError, json.JSONDecodeError) as exc:
+                print("reject {}: {}".format(peer[0], exc), flush=True)
+                continue
+            sock.sendto(json.dumps(grant).encode("utf-8"), peer)
+            print("grant -> {} ({} flows)".format(peer[0], len(grant["flows"])), flush=True)
+
+
+def validate_loose(req):
+    """请求只要求 server_mac/flows，ingress_port 由策略决定。"""
+    if not isinstance(req, dict) or "server_mac" not in req or "flows" not in req:
+        raise ValueError("request needs server_mac and flows")
+    return req
+
+
+def request_grant(request_path, controller_ip, port, out_path, timeout=10):
+    request = validate_loose(json.loads(Path(request_path).read_text(encoding="utf-8")))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        sock.sendto(json.dumps(request).encode("utf-8"), (controller_ip, port))
+        payload, peer = sock.recvfrom(65535)
+        grant = validate(json.loads(payload.decode("utf-8")))
+        Path(out_path).write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
+        print("grant received from {} -> {}".format(peer[0], out_path))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    req = commands.add_parser("request")
+    req.add_argument("request")
+    req.add_argument("grant")
+    req.add_argument("--controller-ip", required=True, type=ipaddress.IPv4Address)
+    serve_p = commands.add_parser("serve")
+    serve_p.add_argument("policy")
+    serve_p.add_argument("--bind-ip", required=True, type=ipaddress.IPv4Address)
     send = commands.add_parser("send")
     send.add_argument("grant")
     send.add_argument("--server-ip", required=True, type=ipaddress.IPv4Address)
@@ -77,7 +176,11 @@ def main():
         parser.error("port must be in 1..65535")
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            if args.command == "send":
+            if args.command == "request":
+                request_grant(args.request, str(args.controller_ip), args.port, args.grant)
+            elif args.command == "serve":
+                serve(args.policy, str(args.bind_ip), args.port)
+            elif args.command == "send":
                 payload = json.dumps(load(args.grant)).encode("utf-8")
                 sock.sendto(payload, (str(args.server_ip), args.port))
                 print("Grant sent to {}".format(args.server_ip))

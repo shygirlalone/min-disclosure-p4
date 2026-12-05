@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "0c:42:a1:7a:c6:09": {
+      "ingress_port": 172,
+      "functions": [2, 3, 6],
+      "max_priority": 3,
+      "validity_s": 300,
+      "quota": 5000,
+      "update_rate": 2000
+    }
+  }
+}

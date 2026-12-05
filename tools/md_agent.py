@@ -19,6 +19,7 @@ import argparse
 import socket
 import struct
 import sys
+import time
 from pathlib import Path
 
 if not __package__:
@@ -69,6 +70,46 @@ def decide(rep: dict, q_th: int, l_th: int, redirect_port: int = 172) -> tuple:
     return (FUNC_NOOP, 0, 0, 0)
 
 
+def make_limits(grant):
+    """合同里的可选约束：有效期 / 配额 / 更新频率。"""
+    if not grant:
+        return None
+    now = time.monotonic()
+    return {
+        "deadline": now + grant["validity_s"] if grant.get("validity_s") else None,
+        "quota": int(grant.get("quota", 0) or 0),
+        "rate": float(grant.get("update_rate", 0) or 0),
+        "sent": 0,
+        "win_start": now,
+        "win_count": 0,
+    }
+
+
+def limits_block(lim):
+    """返回 None 表示放行；否则返回被拦原因。"""
+    if lim is None:
+        return None
+    now = time.monotonic()
+    if lim["deadline"] is not None and now > lim["deadline"]:
+        return "expired"
+    if lim["quota"] and lim["sent"] >= lim["quota"]:
+        return "quota"
+    if lim["rate"]:
+        if now - lim["win_start"] >= 1.0:
+            lim["win_start"] = now
+            lim["win_count"] = 0
+        if lim["win_count"] >= lim["rate"]:
+            return "rate"
+    return None
+
+
+def limits_consume(lim):
+    if lim is None:
+        return
+    lim["sent"] += 1
+    lim["win_count"] += 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--iface", default="enp101s0f1")
@@ -89,6 +130,8 @@ def main() -> int:
         grant = md_contract.load(args.contract) if args.contract else None
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
+    limits = make_limits(grant)
+
     if not 0 <= args.redirect_port <= 255:
         ap.error("--redirect-port 必须在 0..255（标签的 egress_port 是 8 位）")
 
@@ -138,6 +181,15 @@ def main() -> int:
                 if args.verbose:
                     print("[agent] skip action outside contract for flow", rep["flow_id"])
                 continue
+
+        block = limits_block(limits)
+        if block is not None:
+            if args.verbose:
+                print("[agent] limit hit ({}), flow={}".format(block, rep["flow_id"]))
+            if block == "expired":
+                print("[agent] contract expired, stop sending")
+                return 0
+            continue
         expiry = ms_to_ticks(args.expiry_ms)
 
         dst_mac = frame[6:12]      # 交换机口 MAC（上报帧的源）
@@ -158,6 +210,7 @@ def main() -> int:
             sequence=rep["pkt_seq"],
         )
         sock.send(eth + label)
+        limits_consume(limits)
         n_lbl += 1
 
         if args.verbose or n_rep % 20 == 1:
