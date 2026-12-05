@@ -139,16 +139,7 @@ control MyIngress(inout headers hdr,
 
     // ★ 调试：记录最近一个标签包到达的 dev port（用于校准合同表 ingress_port key）
     Register<bit<32>, bit<8>>(4) reg_dbg_port;
-    action dbg_port_write() {
-        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
-    }
-    table dbg_port_tbl {
-        // ★ 用源 MAC 做 key（一个总在的字段）；表里不放条目，靠 default_action 执行。
-        key = { hdr.ethernet.srcAddr : exact; }
-        actions = { dbg_port_write; }
-        default_action = dbg_port_write();
-        size = 1;
-    }
+
 
     // ---- Week2 S3（小邹加）：两个 sketch，action_id=0/1 指定本流进哪个（5+5 分桶）----
     // 下标 = flow_id[4:0]；10 条流 0x01~0x0A 互不相同 -> 各占一格，无碰撞。
@@ -248,12 +239,21 @@ control MyIngress(inout headers hdr,
 
     // ===================== 标签面：静态校验 =====================
     // ★ 与 egress 的判定表同语义；两边白名单必须一致（md/01 §2）。
-    action ing_type_label()  { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w0; }
-    action ing_type_revoke() { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w1; }
+    action ing_type_label()  {
+        meta.ing_type_ok = 1w1;
+        meta.ing_is_revoke = 1w0;
+        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
+    }
+    action ing_type_revoke() {
+        meta.ing_type_ok = 1w1;
+        meta.ing_is_revoke = 1w1;
+        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
+    }
     action ing_type_bad() {
         meta.ing_type_ok = 1w0;
         meta.ing_is_revoke = 1w0;
         ig_dprsr_md.drop_ctl = 1;
+        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
     }
     // Week3: exact permissions populated by the control plane.
     // Denied labels stop here, before either pipeline can update its cache.
@@ -380,9 +380,6 @@ control MyIngress(inout headers hdr,
              *  ★ 处理完**不丢弃**，照常交给 egress：
              *    egress 还要做 Week1 的版本校验、落它自己那份缓存、再丢包。
              * ============================================================ */
-            // ★ 调试：先记下本标签包从哪个 dev port 进来
-            dbg_port_tbl.apply();
-
             // 槽位：标签携带的 flow_id → 控制面下发的槽位（D27）
             slot_map_ing_lbl.apply();
 
