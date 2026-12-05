@@ -139,12 +139,16 @@ control MyIngress(inout headers hdr,
 
     // ★ 调试：记录最近一个标签包到达的 dev port（用于校准合同表 ingress_port key）
     Register<bit<32>, bit<8>>(4) reg_dbg_port;
-    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_dbg_port) dbg_port_set = {
-        void apply(inout bit<32> v, in bit<32> x, out bit<32> out_v) {
-            v = x;
-            out_v = x;
-        }
-    };
+    action dbg_port_write() {
+        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
+    }
+    table dbg_port_tbl {
+        // ★ 用源 MAC 做 key（一个总在的字段）；表里不放条目，靠 default_action 执行。
+        key = { hdr.ethernet.srcAddr : exact; }
+        actions = { dbg_port_write; }
+        default_action = dbg_port_write();
+        size = 1;
+    }
 
     // ---- Week2 S3（小邹加）：两个 sketch，action_id=0/1 指定本流进哪个（5+5 分桶）----
     // 下标 = flow_id[4:0]；10 条流 0x01~0x0A 互不相同 -> 各占一格，无碰撞。
@@ -377,7 +381,7 @@ control MyIngress(inout headers hdr,
              *    egress 还要做 Week1 的版本校验、落它自己那份缓存、再丢包。
              * ============================================================ */
             // ★ 调试：先记下本标签包从哪个 dev port 进来
-            dbg_port_set.execute(8w0, (bit<32>)ig_intr_md.ingress_port);
+            dbg_port_tbl.apply();
 
             // 槽位：标签携带的 flow_id → 控制面下发的槽位（D27）
             slot_map_ing_lbl.apply();
