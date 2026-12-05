@@ -65,6 +65,15 @@
 - 剩余注意：标签 `expiry` 合法区间 `0..0x7FFF`；`0xFFFF` 表示永不过期。
   `tools/md_agent.py` 的 `ms_to_ticks` 上限已修为 `0x7FFF`（旧值 `0xFFFE` 会落到非法区间）。
 
+### 待验证：qid 的实际调度效果（2026-12-05 未完成）
+
+- 现状：`PRIORITY_SET(3)` 已写进 `reg_ing_pri[1]`，但**没有验证包真的进了 3 号队列**。
+- 本测试床（单口环回、10G、200pps）不会产生队列积压，`tf1.tm.counter.queue` 的
+  watermark/usage 全为 0，无法据此判断。
+- 需要的受控实验：① TM 队列配置为 strict priority；② 造两条竞争流制造积压；
+  ③ 读 `tf1.tm.counter.queue`（键 `pg_id/pg_queue`，字段 drop_count_packets/usage_cells/watermark_cells）
+  或直接测两种优先级下的时延差。需独占设备，单独排一轮。
+
 ## 权限边界
 
 
