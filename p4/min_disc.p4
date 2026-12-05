@@ -137,8 +137,6 @@ control MyIngress(inout headers hdr,
     // ---- Week2 S2（小邹加）：priority 单独一个寄存器（照 D27：拆分，写入零运算）----
     Register<bit<32>, bit<8>>(16) reg_ing_pri;
 
-    // ★ 调试：记录最近一个标签包到达的 dev port（用于校准合同表 ingress_port key）
-    Register<bit<32>, bit<8>>(4) reg_dbg_port;
 
 
     // ---- Week2 S3（小邹加）：两个 sketch，action_id=0/1 指定本流进哪个（5+5 分桶）----
@@ -239,27 +237,18 @@ control MyIngress(inout headers hdr,
 
     // ===================== 标签面：静态校验 =====================
     // ★ 与 egress 的判定表同语义；两边白名单必须一致（md/01 §2）。
-    action ing_type_label()  {
-        meta.ing_type_ok = 1w1;
-        meta.ing_is_revoke = 1w0;
-        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
-    }
-    action ing_type_revoke() {
-        meta.ing_type_ok = 1w1;
-        meta.ing_is_revoke = 1w1;
-        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
-    }
+    action ing_type_label()  { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w0; }
+    action ing_type_revoke() { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w1; }
     action ing_type_bad() {
         meta.ing_type_ok = 1w0;
         meta.ing_is_revoke = 1w0;
         ig_dprsr_md.drop_ctl = 1;
-        reg_dbg_port.write(8w0, (bit<32>)ig_intr_md.ingress_port);
     }
     // Week3: exact permissions populated by the control plane.
     // Denied labels stop here, before either pipeline can update its cache.
     table ing_label_type {
-        key = { ig_intr_md.ingress_port      : exact;
-                hdr.ethernet.srcAddr         : exact;
+        // ★ ingress_port 不进 key：物理端口随接法变化，来源身份用 MAC 表达
+        key = { hdr.ethernet.srcAddr         : exact;
                 hdr.action_label.switch_id   : exact;
                 hdr.action_label.version     : exact;
                 hdr.action_label.msg_type    : exact;
