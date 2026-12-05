@@ -35,7 +35,8 @@ from proto.constants import (
 
 
 def ms_to_ticks(ms: float) -> int:
-    return max(1, min(0xFFFE, protocol_ms_to_ticks(ms)))
+    # ★ ingress 只接受 0..0x7FFF；0xFFFF = 永不过期，0x8000..0xFFFE 全判非法
+    return max(1, min(0x7FFF, protocol_ms_to_ticks(ms)))
 
 
 def decode_report(data: bytes) -> dict:
