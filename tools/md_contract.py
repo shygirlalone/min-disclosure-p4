@@ -1,0 +1,100 @@
+"""Week3 static contract and one-shot UDP delivery for the lab."""
+
+import argparse
+import ipaddress
+import json
+from pathlib import Path
+import re
+import socket
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from proto.constants import FUNC_MEASURE, FUNC_NOOP, FUNC_PORT_REDIRECT, FUNC_PRIORITY_SET
+
+
+def validate(grant):
+    if not isinstance(grant, dict) or set(grant) != {
+        "server_mac", "ingress_port", "flows"
+    }:
+        raise ValueError("expected server_mac, ingress_port and flows")
+    mac = grant["server_mac"]
+    if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}", mac):
+        raise ValueError("invalid server MAC")
+    port = grant["ingress_port"]
+    if type(port) is not int or not 0 <= port <= 511:
+        raise ValueError("invalid ingress dev port")
+    flows = grant["flows"]
+    if not isinstance(flows, dict) or not flows:
+        raise ValueError("flows must map registered flow IDs to action lists")
+    entries = 0
+    for flow, actions in flows.items():
+        if flow not in {str(i) for i in range(1, 16)}:
+            raise ValueError("flow ID must be in 1..15")
+        if not isinstance(actions, list) or not actions:
+            raise ValueError("each flow must allow at least one action")
+        seen = set()
+        for action in actions:
+            if (not isinstance(action, list) or len(action) != 4
+                    or any(type(value) is not int for value in action)):
+                raise ValueError("action must be [function_id, action_id, priority, egress_port]")
+            function, action_id, priority, egress = action
+            if not (
+                action == [FUNC_NOOP, 0, 0, 0]
+                or function == FUNC_PRIORITY_SET and action_id == egress == 0 and 0 <= priority <= 7
+                or function == FUNC_PORT_REDIRECT and action_id == priority == 0 and 0 <= egress <= 255
+                or function == FUNC_MEASURE and action_id in (0, 1) and priority == egress == 0
+            ):
+                raise ValueError("unsupported or invalid action")
+            if tuple(action) in seen:
+                raise ValueError("duplicate action")
+            seen.add(tuple(action))
+        entries += len(actions) + 1  # one REVOKE entry per flow
+    if entries > 256:
+        raise ValueError("contract exceeds 256 switch entries")
+    return grant
+
+
+def load(path):
+    return validate(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    send = commands.add_parser("send")
+    send.add_argument("grant")
+    send.add_argument("--server-ip", required=True, type=ipaddress.IPv4Address)
+    receive = commands.add_parser("receive")
+    receive.add_argument("grant")
+    receive.add_argument("--controller-ip", required=True, type=ipaddress.IPv4Address)
+    receive.add_argument("--bind-ip", required=True, type=ipaddress.IPv4Address)
+    for command in (send, receive):
+        command.add_argument("--port", type=int, default=45555)
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("port must be in 1..65535")
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            if args.command == "send":
+                payload = json.dumps(load(args.grant)).encode("utf-8")
+                sock.sendto(payload, (str(args.server_ip), args.port))
+                print("Grant sent to {}".format(args.server_ip))
+            else:
+                sock.bind((str(args.bind_ip), args.port))
+                sock.settimeout(30)
+                print("Waiting for grant on {}:{}".format(args.bind_ip, args.port), flush=True)
+                while True:
+                    payload, peer = sock.recvfrom(65535)
+                    if peer[0] == str(args.controller_ip):
+                        break
+                grant = validate(json.loads(payload.decode("utf-8")))
+                Path(args.grant).write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
+                print("Grant received from {}".format(peer[0]))
+    except (ValueError, OSError) as exc:
+        parser.exit(1, "contract: {}\n".format(exc))
+
+
+if __name__ == "__main__":
+    main()

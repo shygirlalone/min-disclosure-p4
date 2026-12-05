@@ -25,7 +25,6 @@
 const bit<16> TYPE_IPV4         = 0x0800;
 const bit<16> TYPE_CTX_REPORT   = 0x5555;   // 交换机 -> 服务器，其后必然是 IPv4
 const bit<16> TYPE_ACTION_LABEL = 0x4444;   // 服务器 -> 交换机，收到后丢弃
-const bit<16> TYPE_PERMIT       = 0x7777;   // 控制面 -> 服务器（UDP 载荷，不经数据面）
 
 const bit<8>  PROTO_TCP = 6;
 
@@ -330,7 +329,6 @@ struct metadata {
     // ---- 跨越检测 / 版本 ----
     bit<3>  crossed_mask;      // 三路判决里发生翻转的那些位
     bit<1>  ctx_crossed;
-    bit<1>  auth_ok;          // 贡献3：来源/功能授权是否通过
     bit<32> ctx_word;          // 要写入 reg_ctx_last 的整字（只用低 3 位）
     bit<8>  inc_ver;           // 本包是否让版本 +1（0/1，供 sALU 做简单比较）
     bit<32> cur_ver;           // 本包处理完后的当前版本（reg_ver 的输出）
