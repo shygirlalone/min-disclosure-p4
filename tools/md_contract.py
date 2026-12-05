@@ -169,7 +169,7 @@ def main():
     receive.add_argument("grant")
     receive.add_argument("--controller-ip", required=True, type=ipaddress.IPv4Address)
     receive.add_argument("--bind-ip", required=True, type=ipaddress.IPv4Address)
-    for command in (send, receive):
+    for command in (send, receive, req, serve_p):
         command.add_argument("--port", type=int, default=45555)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
