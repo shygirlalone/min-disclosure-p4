@@ -170,7 +170,19 @@ def dump_regs(info, target, P):
                     if v:
                         nz[i] = v
             except Exception:
-                continue   # 该下标还没被写过（Entry not found）
+                # 该下标还没被 bfrt 分配过：先 entry_add 一个 0，再读硬件
+                try:
+                    data = tbl.make_data([gc.DataTuple(f"MyIngress.{name}.f1", 0)])
+                    tbl.entry_add(target, [key], [data], p4_name=P)
+                except Exception:
+                    continue
+                try:
+                    for d, _ in tbl.entry_get(target, [key], {"from_hw": True}, p4_name=P):
+                        v = next((x for k, x in d.to_dict().items() if k.startswith("MyIngress")), 0)
+                        if v:
+                            nz[i] = v
+                except Exception:
+                    continue
         print(f"  {name}: {nz if nz else '(全 0)'}")
 
 
