@@ -52,20 +52,17 @@
 | 判决 | `reg_ctx_last=1 / reg_ver=1 / reg_rep_ver=1`（翻转一次，上报一次） |
 | **授权标签写入** | `reg_ing_lbl 槽1 = 0x01000002`、`reg_ing_pri 槽1 = 3` ✅ |
 | **越权标签丢弃** | 手工发 `PRIORITY_SET(5)`（合同只允许 1/3）：清空后发 100 条，缓存仍为 0 ✅ |
+| **端口移除后复验** | 合同 key 去掉 `ingress_port` 后，走完整 agent 链路：`reg_ing_lbl[1]=0x01000002`、`reg_ing_pri[1]=3` ✅ |
 
-### 已知限制（本次实测发现）
+### 端口问题：已解决（2026-12-05）
 
-- 合同表 key 里的 `ig_intr_md.ingress_port` 与 `pm show` 的 `D_P` 列**不一致**：
-  19/0 显示 `D_P=20`，但 20 与 148 都匹配不上。本次为让链路跑通，把合同表按 **0..255 全端口** 安装
-  （同一 10 元组铺 256 条）。
-  后续应二选一：① 在 P4 里加寄存器读出真实 `ingress_port` 并固定下来；
-  ② 把 `ingress_port` 从合同表 key 里去掉，只按源 MAC + 流 + 功能 + 动作匹配（推荐，语义同样成立）。
-- **已加 `reg_dbg_port`（2026-12-05）**：ingress 每收到一个标签包就把 `ig_intr_md.ingress_port`
-  写进该寄存器 slot 0，用 `md_ctl --dump-regs` 直接读出来，用来一次定死真实端口。
-- **`md_ctl --contract-ports`**：可一次给多个 dev port 铺同一份合同（例如
-  `--contract-ports 20,148,164,172`），避免反复冷启动；注意表 size 上限 256，
-  端口数 × 动作数不能超。
-- 标签 `expiry` 合法区间是 `0..0x7FFF`；`0xFFFF` 表示永不过期。
+- 现象：合同表 key 里的 `ig_intr_md.ingress_port` 与 `pm show` 的 `D_P` 列**不一致**
+  （19/0 显示 `D_P=20`，20 与 148 都匹配不上），导致标签帧到了交换机却被默认拒绝。
+- 处理：**把 `ingress_port` 从合同表 key 里去掉**，改为 9 元组
+  `(srcMac, switch_id, version, msg_type, flow_id, function_id, action_id, priority, egress_port)`。
+  语义上来源身份由源 MAC 表达，物理端口本就不该进合同；改完端到端一次通过。
+- 曾尝试的调试寄存器 `reg_dbg_port` 与 `md_ctl --contract-ports` 已移除，避免留死代码。
+- 剩余注意：标签 `expiry` 合法区间 `0..0x7FFF`；`0xFFFF` 表示永不过期。
   `tools/md_agent.py` 的 `ms_to_ticks` 上限已修为 `0x7FFF`（旧值 `0xFFFE` 会落到非法区间）。
 
 ## 权限边界
