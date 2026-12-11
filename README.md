@@ -123,6 +123,8 @@ python3 tools/md_ctl.py --prog min_disc --server-ip <server-ip> \
 
 ## 文档
 
+- [Week4 系统联调与验收步骤](md/11-week4-integration.md)
+
 - [Week3 服务器授权与交换机核查](md/10-week3-contract.md)
 
 - `md/00-overview.md`：课题背景与 Week1 范围

@@ -16,6 +16,9 @@
 字段布局严格按 proto/constants.py（14B / 24B），CRC 填 0（P4 侧不校验）。
 """
 import argparse
+import json
+import select
+import time
 import socket
 import struct
 import sys
@@ -25,7 +28,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import md_contract
+from tools import md_contract, md_policy
 from proto import ActionLabel, CtxReport, ProtoError, ms_to_ticks as protocol_ms_to_ticks
 from proto.constants import (
     CTX_REPORT_LEN, FLOW_ID_WILDCARD, FUNC_MEASURE, FUNC_NOOP,
@@ -73,7 +76,7 @@ def decide(rep: dict, q_th: int, l_th: int, redirect_port: int = 172) -> tuple:
 
 def make_limits(grant):
     """合同里的可选约束：有效期 / 配额 / 更新频率。"""
-    if not grant:
+    if not grant or not any(grant.get(field) for field in ("validity_s", "quota", "update_rate")):
         return None
     now = time.monotonic()
     return {
@@ -126,12 +129,16 @@ def main() -> int:
                     help="不先发 REVOKE（默认会发：收到上报先清缓存，再下发新动作）")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--contract", help="收到的 Week3 授权 JSON")
+    ap.add_argument("--demand", help="Week4 每流私有需求 JSON，运行中可更新")
+    ap.add_argument("--events", help="追加接收和动作事件到本地 JSONL")
     args = ap.parse_args()
+    if args.demand and (args.mode != "priority" or not args.contract):
+        ap.error("--demand requires --mode priority and --contract")
     try:
         grant = md_contract.load(args.contract) if args.contract else None
+        demands = md_policy.load(args.demand) if args.demand else {}
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
-    limits = make_limits(grant)
 
     if not 0 <= args.redirect_port <= 255:
         ap.error("--redirect-port 必须在 0..255（标签的 egress_port 是 8 位）")
@@ -144,84 +151,106 @@ def main() -> int:
     print(f"[agent] listening on {args.iface}, expiry={args.expiry_ms}ms "
           f"(q_th={args.q_th}, l_th={args.l_th})")
 
-    n_rep = n_lbl = 0
-    while True:
-        frame, _addr = sock.recvfrom(65535)
-        if len(frame) < 14 + CTX_REPORT_LEN:
-            continue
-        if struct.unpack("!H", frame[12:14])[0] != TYPE_CTX_REPORT:
-            continue
+    with sock:
+        if args.events:
+            with open(args.events, "a", encoding="utf-8") as events:
+                return run(sock, source_mac, grant, demands, args, events)
+        return run(sock, source_mac, grant, demands, args)
 
-        try:
-            rep = decode_report(frame[14:14 + CTX_REPORT_LEN])
-        except ProtoError as ex:
-            print("[agent] 解码失败:", repr(ex))
-            continue
 
-        # ★ 0xFFFF 是未登记流的 sentinel，也是协议里的通配值。
-        #   P4 对未登记包默认 flow_id=0xFFFF、slot=0；如果这里回发
-        #   flow_id=0xFFFF 的标签，它会落进 slot 0 并匹配所有未登记流。
-        #   简单实验里直接跳过，不为未登记流签发任何标签。
-        if rep["flow_id"] == FLOW_ID_WILDCARD:
-            if args.verbose:
-                print("[agent] skip unregistered flow_id=0xFFFF")
-            continue
+def run(sock, source_mac, grant, demands, args, events=None):
+    limits = make_limits(grant)
 
-        n_rep += 1
-        if args.mode == "measure":
-            # Case study 1：服务器直接指定 5+5 分桶（对比方案做不到这件事）
-            fn = FUNC_MEASURE
-            act = 0 if rep["flow_id"] <= 5 else 1
-            pri, port = 0, 0
+    def record(kind, report, **extra):
+        if events is not None:
+            events.write(json.dumps(dict(event=kind, report=report, **extra)) + "\n")
+            events.flush()
+
+    def send_action(report, addresses, trigger):
+        flow = str(report["flow_id"])
+        if args.demand:
+            action = md_policy.decide(report, demands[flow]) if flow in demands else (FUNC_NOOP, 0, 0, 0)
+        elif args.mode == "measure":
+            action = (FUNC_MEASURE, int(report["flow_id"] > 5), 0, 0)
         else:
-            fn, act, pri, port = decide(rep, args.q_th, args.l_th,
-                                        args.redirect_port)
-        if grant is not None:
-            allowed = grant["flows"].get(str(rep["flow_id"]), [])
-            if [fn, act, pri, port] not in allowed:
-                if args.verbose:
-                    print("[agent] skip action outside contract for flow", rep["flow_id"])
-                continue
+            action = decide(report, args.q_th, args.l_th, args.redirect_port)
+        fn, act, pri, port = action
+        allowed = grant["flows"].get(flow, []) if grant is not None else None
+        if allowed == [] or (allowed is not None and list(action) not in allowed and not args.demand):
+            record("blocked", report, trigger=trigger, action=action)
+            return 0
 
         block = limits_block(limits)
         if block is not None:
+            record("blocked", report, trigger=trigger, action=action, reason=block)
             if args.verbose:
-                print("[agent] limit hit ({}), flow={}".format(block, rep["flow_id"]))
-            if block == "expired":
-                print("[agent] contract expired, stop sending")
-                return 0
-            continue
-        expiry = ms_to_ticks(args.expiry_ms)
+                print("[agent] limit hit ({}), flow={}".format(block, flow), flush=True)
+            return 0
 
-        dst_mac = frame[6:12]      # 交换机口 MAC（上报帧的源）
-        src_mac = source_mac if grant is not None else frame[0:6]
-        eth = dst_mac + src_mac + struct.pack("!H", TYPE_ACTION_LABEL)
-
-        # ★ 任务书 week1：context 变了，先让交换机清空动作缓存、只做正常转发，
-        #   直到新标签到达。用协议里现成的 REVOKE（msg_type=2）实现，不占 stage。
-        if not args.no_revoke:
-            revoke = encode_label(flow_id=rep["flow_id"], function_id=FUNC_NOOP,
-                                  context_id=rep["context_id"],
-                                  msg_type=MSG_LABEL_REVOKE)
+        clear_only = args.demand and (fn == FUNC_NOOP or list(action) not in allowed)
+        eth = addresses[6:12] + (source_mac if grant is not None else addresses[:6])
+        eth += struct.pack("!H", TYPE_ACTION_LABEL)
+        if clear_only or not args.no_revoke:
+            revoke = encode_label(flow_id=report["flow_id"], function_id=FUNC_NOOP,
+                                  context_id=report["context_id"], msg_type=MSG_LABEL_REVOKE)
             sock.send(eth + revoke)
-
+        if clear_only:
+            record("revoked", report, trigger=trigger, action=action)
+            return 0
+        expiry = ms_to_ticks(args.expiry_ms)
         label = encode_label(
-            flow_id=rep["flow_id"], function_id=fn, context_id=rep["context_id"],
+            flow_id=report["flow_id"], function_id=fn, context_id=report["context_id"],
             action_id=act, priority=pri, egress_port=port, expiry=expiry,
-            sequence=rep["pkt_seq"],
+            sequence=report["pkt_seq"],
         )
         sock.send(eth + label)
         limits_consume(limits)
-        n_lbl += 1
+        record("label_sent", report, trigger=trigger, action=action)
+        if args.verbose:
+            print("flow={:#06x} ctx={} trigger={} -> func={} pri={} port={}".format(
+                report["flow_id"], report["context_id"], trigger, fn, pri, port), flush=True)
+        return 1
 
-        if args.verbose or n_rep % 20 == 1:
-            print(f"[{n_rep:6d}] flow={rep['flow_id']:#06x} ctx={rep['context_id']} "
-                  f"lv(q={rep['queue_level']} l={rep['load_level']} p={rep['path_level']}) "
-                  f"seq={rep['pkt_seq']} -> func={fn} pri={pri} port={port} expiry={expiry}ticks")
-
-        if args.max_labels and n_rep >= args.max_labels:
-            print(f"[agent] 已发 {n_lbl} 个标签，退出")
+    reports = {}
+    next_poll = time.monotonic()
+    n_labels = 0
+    while not args.max_labels or n_labels < args.max_labels:
+        deadline = limits["deadline"] if limits is not None else None
+        if deadline is not None and time.monotonic() >= deadline:
+            print("[agent] contract expired, stop sending")
             return 0
+        if args.demand:
+            if time.monotonic() >= next_poll:
+                next_poll = time.monotonic() + 0.25
+                try:
+                    updated = md_policy.load(args.demand)
+                except (OSError, ValueError) as exc:
+                    print("[agent] demand unchanged:", exc, file=sys.stderr)
+                else:
+                    previous, demands = demands, updated
+                    for flow, (report, addresses) in reports.items():
+                        if previous.get(flow) != demands.get(flow):
+                            n_labels += send_action(report, addresses, "demand")
+                            if args.max_labels and n_labels >= args.max_labels:
+                                return 0
+            if not select.select([sock], [], [], max(0, next_poll - time.monotonic()))[0]:
+                continue
+
+        frame, _addr = sock.recvfrom(65535)
+        if len(frame) < 14 + CTX_REPORT_LEN or struct.unpack("!H", frame[12:14])[0] != TYPE_CTX_REPORT:
+            continue
+        try:
+            report = decode_report(frame[14:14 + CTX_REPORT_LEN])
+        except ProtoError as exc:
+            print("[agent] report decode failed:", exc, file=sys.stderr)
+            continue
+        record("report_received", report)
+        if report["flow_id"] == FLOW_ID_WILDCARD:
+            continue
+        if args.demand and str(report["flow_id"]) in grant["flows"]:
+            reports[str(report["flow_id"])] = (report, frame[:12])
+        n_labels += send_action(report, frame[:12], "network")
+    return 0
 
 
 if __name__ == "__main__":

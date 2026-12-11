@@ -488,6 +488,11 @@ control MyEgress(inout headers hdr,
                  inout egress_intrinsic_metadata_for_deparser_t eg_intr_dprs_md,
                  inout egress_intrinsic_metadata_for_output_port_t eg_intr_oprt_md) {
 
+#ifdef MD_WEEK4_QUEUE_OBSERVE
+    // Week4 验收专用。按硬件实际出队编号统计 flow 1。
+    Counter<bit<64>, bit<5>>(32, CounterType_t.PACKETS) week4_egress_queue;
+#endif
+
     // ===================== 寄存器 =====================
     // ★ 全部是 32 位单字。同一物理寄存器每包最多被一个 RegisterAction 访问。
     //   本版**没有 A/B 副本、没有相位寄存器**。
@@ -880,6 +885,11 @@ control MyEgress(inout headers hdr,
             // ---- 流量标识：由控制面按五元组下发（D27）----
             // ★ flow_id 与槽位都来自 flow_key 表，数据面零异或。
             flow_key.apply();
+#ifdef MD_WEEK4_QUEUE_OBSERVE
+            if (meta.flow_id == 16w1) {
+                week4_egress_queue.count(eg_intr_md.egress_qid);
+            }
+#endif
             // ★ 上报头里「flow_id + _rsv0」必须凑成同一个 32 位容器**一次性写满**
             //   （Tofino：同一容器内的局部写必须保持「已写/未写」两端连续，且
             //   源数 ≤2）。这里 flow_id 来自表输出、_rsv0 是常量，正好 2 个源。

@@ -1,12 +1,14 @@
 """Week3 static contract and one-shot UDP delivery for the lab."""
 
 import argparse
+import hashlib
 import ipaddress
 import json
 from pathlib import Path
 import re
 import socket
 import sys
+import time
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -165,6 +167,7 @@ def main():
     send = commands.add_parser("send")
     send.add_argument("grant")
     send.add_argument("--server-ip", required=True, type=ipaddress.IPv4Address)
+    send.add_argument("--receipt", help="等待服务器落盘回执并保存到指定 JSON")
     receive = commands.add_parser("receive")
     receive.add_argument("grant")
     receive.add_argument("--controller-ip", required=True, type=ipaddress.IPv4Address)
@@ -182,18 +185,35 @@ def main():
                 serve(args.policy, str(args.bind_ip), args.port)
             elif args.command == "send":
                 payload = json.dumps(load(args.grant)).encode("utf-8")
-                sock.sendto(payload, (str(args.server_ip), args.port))
+                target = (str(args.server_ip), args.port)
+                if args.receipt:
+                    sock.connect(target)
+                    sock.settimeout(5)
+                    sock.send(payload)
+                    expected = hashlib.sha256(payload).hexdigest()
+                    receipt = json.loads(sock.recv(4096).decode("utf-8"))
+                    if receipt != {"status": "stored", "sha256": expected}:
+                        raise ValueError("invalid grant receipt")
+                    Path(args.receipt).write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+                    print("Grant receipt stored from {}".format(args.server_ip))
+                else:
+                    sock.sendto(payload, target)
                 print("Grant sent to {}".format(args.server_ip))
             else:
                 sock.bind((str(args.bind_ip), args.port))
-                sock.settimeout(30)
+                deadline = time.monotonic() + 30
                 print("Waiting for grant on {}:{}".format(args.bind_ip, args.port), flush=True)
                 while True:
+                    sock.settimeout(max(0.001, deadline - time.monotonic()))
                     payload, peer = sock.recvfrom(65535)
                     if peer[0] == str(args.controller_ip):
                         break
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("no grant from controller")
                 grant = validate(json.loads(payload.decode("utf-8")))
                 Path(args.grant).write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
+                receipt = {"status": "stored", "sha256": hashlib.sha256(payload).hexdigest()}
+                sock.sendto(json.dumps(receipt).encode("utf-8"), peer)
                 print("Grant received from {}".format(peer[0]))
     except (ValueError, OSError) as exc:
         parser.exit(1, "contract: {}\n".format(exc))

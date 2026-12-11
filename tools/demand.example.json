@@ -1,0 +1,9 @@
+{
+  "1": {
+    "remaining_bytes": 160000,
+    "deadline_ms": 1,
+    "weight": 1,
+    "loss_ratio": 0,
+    "capacity_bps": 1000000000
+  }
+}
