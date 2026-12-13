@@ -43,7 +43,12 @@ sudo python3 -u tools/md_agent.py --iface "$DATA_IFACE" --contract received.json
 | 4 | 动作部署 + 规则正确 | 观测版构建 + `md_ctl --dump-queue` | 期望队列号包数增加（如队列 3 +100） | `week4_egress_queue` 前后差值 |
 | 5 | 状态/需求变化后更新 | 改 `demand.json`（服务器）或 `--path-avail`（控制面） | 需求变化：同 context 新优先级；网络变化：新 context → 撤销 → 缓存清零 | `week4.jsonl` 的 `trigger` + 寄存器 dump |
 
-补充工具（2026-12-13 加）：
+补充工具（2026-12-13 加，已在真机验证）：
+
+- 模型自检 `md_policy_selftest.py`：交换机上跑出 11 项 PASS（空闲/拥塞/断链/权重 0/需求变化/上限/重传/单调）。
+- 观测版 + `--dump-queue`：R4（5/0，dev 164，10G）手工发 500 个 flow 1 报文，
+  `week4_egress_queue` 读到 `{0: 500}`，与发送量一致。
+
 
 - `tools/md_policy_selftest.py`：模型自检，逐条打印 `u / c / level / action` 与 PASS/FAIL，作为第 3 项证据。
 - `tools/make_observe_p4.py`：自动生成观测版 P4（只加宏，不改原文件），避免手工复制漏宏。
