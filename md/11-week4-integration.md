@@ -33,6 +33,22 @@ sudo python3 -u tools/md_agent.py --iface "$DATA_IFACE" --contract received.json
 
 授权回执表示原 JSON 已通过校验并保存。回执来源依赖现有可信管理网，SHA-256 用于匹配这次下发内容。
 
+## 五项验收清单（一页对照）
+
+| # | 任务 | 命令 | 期望 | 证据 |
+|---|---|---|---|---|
+| 1 | 权限发送 + 双方落盘 | 服务器 `md_contract.py receive received.json`；控制面 `send contract.json --receipt receipt.json` | 服务器收到并保存；控制面生成回执（SHA-256） | `received.json` / `receipt.json` / 回执日志 |
+| 2 | 状态上报 + 服务器监测 | agent `--events week4.jsonl`，打流 | 出现 `report_received`，含 flow/context/q/l/p | `week4.jsonl` |
+| 3 | 模型输入输出 | `python3 tools/md_policy_selftest.py` | 11 项全部 PASS（含边界/单调） | 自检表格（stdout 或 `--json`） |
+| 4 | 动作部署 + 规则正确 | 观测版构建 + `md_ctl --dump-queue` | 期望队列号包数增加（如队列 3 +100） | `week4_egress_queue` 前后差值 |
+| 5 | 状态/需求变化后更新 | 改 `demand.json`（服务器）或 `--path-avail`（控制面） | 需求变化：同 context 新优先级；网络变化：新 context → 撤销 → 缓存清零 | `week4.jsonl` 的 `trigger` + 寄存器 dump |
+
+补充工具（2026-12-13 加）：
+
+- `tools/md_policy_selftest.py`：模型自检，逐条打印 `u / c / level / action` 与 PASS/FAIL，作为第 3 项证据。
+- `tools/make_observe_p4.py`：自动生成观测版 P4（只加宏，不改原文件），避免手工复制漏宏。
+- `md_ctl --dump-queue`：一条命令读 `week4_egress_queue` 的出队编号包数，替代手敲 bfrt。
+
 ## 实际出队计数
 
 在 `p4/` 内生成临时 P4 源文件，第一行添加 `#define MD_WEEK4_QUEUE_OBSERVE`，接着复制 `min_disc.p4` 的内容。继续用 `min_disc` 作为程序名编译。打开该宏后，flow 1 每次在 egress 流水线处理时，会按硬件提供的 `eg_intr_md.egress_qid` 累加包数。通过 BFRT 从硬件读取 `pipe.MyEgress.week4_egress_queue` 的 `$COUNTER_SPEC_PKTS`，以 `$COUNTER_INDEX` 取实际出队编号。每一轮记录累计值并计算差值。

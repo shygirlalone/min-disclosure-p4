@@ -243,6 +243,28 @@ def dump_egress(info, target, P):
         print(f"  {name}: {nz if nz else '(全 0)'}")
 
 
+
+def dump_queue(info, target, P):
+    """读 Week4 观测版的实际出队编号包数（需用 make_observe_p4.py 编译）。"""
+    try:
+        tbl = info.table_get("pipe.MyEgress.week4_egress_queue")
+    except Exception as ex:
+        print(f"  week4_egress_queue: 不存在（当前不是观测版构建）: {ex}")
+        return
+    rows = {}
+    for i in range(32):
+        key = tbl.make_key([gc.KeyTuple("$COUNTER_INDEX", i)])
+        try:
+            for data, _ in tbl.entry_get(target, [key], {"from_hw": True}, p4_name=P):
+                d = data.to_dict()
+                pkts = next((v for k, v in d.items() if "PKTS" in k.upper() or "PACKETS" in k.upper()), None)
+                if pkts:
+                    rows[i] = pkts
+        except Exception:
+            continue
+    print(f"  week4_egress_queue（出队编号 -> 包数）: {rows if rows else '(全 0)'}")
+
+
 def reset_ctx(info, target, P, slots=16):
     """把 egress 的上下文判决 / 版本 / 每流包序号清零，等价于“重新开始”，
     这样下一次打流一定会触发一次“0 -> 违规”的翻转、重新上报；
@@ -348,6 +370,8 @@ def main():
                     help="把 reg_ctx_last/reg_ver/reg_rep_ver 清零（每次重新测之前跑一次）")
     ap.add_argument("--reset-ing", action="store_true",
                     help="把 ingress 槽位缓存（lbl/dl/flow/port/pri）与 cms 清零")
+    ap.add_argument("--dump-queue", action="store_true",
+                    help="读观测版的 week4_egress_queue 计数（需 make_observe_p4.py 构建）")
     ap.add_argument("--dump-egress", action="store_true",
                     help="看 egress 的 reg_ctx_last / reg_ver / reg_rep_ver（判断判决是否已锁存）")
     args = ap.parse_args()
@@ -461,6 +485,8 @@ def main():
         reset_ing(info, target, P)
     if args.dump_egress:
         dump_egress(info, target, P)
+    if args.dump_queue:
+        dump_queue(info, target, P)
     if args.dump_cms:
         dump_cms(info, target, P)
     if args.clear_cms:

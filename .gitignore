@@ -16,6 +16,7 @@ md/05-*
 md/07-*
 
 # p4/ 内的本地备份不入库
+p4/min_disc_observe.p4
 p4/**/*.bak
 p4/**/*.bak_*
 p4/*.bak
