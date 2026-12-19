@@ -37,4 +37,8 @@ python -B sidekick/verify.py
 python -B mazu/verify.py
 ```
 
-后续实验为拥塞缓解对比，需先统一拥塞触发与恢复的时间边界。
+## Case 2 · 目标流拥塞缓解实测
+
+[代码及复算说明](case2/README.md) · [真机报告](case2/HARDWARE.md) · [实测汇总](case2_results/hardware_summary.csv) · [逐轮数据](case2_results/hardware_trials.csv) · [原始记录](case2_results/hardware.gz)
+
+4 种场景 × 5 种处理方式 × 10 个配对种子，共 200 轮、80,000 个正式数据包。包含 min_disc、PLUS、Sidekick、Mazu 和 FIFO。使用共用 P4 流水线及实验适配策略。sim_ 开头的文件仅供离线仿真对照。
