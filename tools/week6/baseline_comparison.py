@@ -8,14 +8,14 @@ import sys
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parent
+WEEK5_ARTIFACTS = Path(__file__).resolve().parents[1] / "week5"
 BASELINES = ("PLUS", "Sidekick", "Mazu")
 
 
 def latency_samples():
     samples = {name: [] for name in BASELINES}
     trials = set()
-    with gzip.open(ROOT / "case2_results/hardware.gz", "rt", encoding="utf-8") as trace:
+    with gzip.open(WEEK5_ARTIFACTS / "case2_results/hardware.gz", "rt", encoding="utf-8") as trace:
         next(trace)  # Calibration record.
         for line in trace:
             trial = json.loads(line)
@@ -39,7 +39,7 @@ def latency_samples():
 
 
 def mau_resources(method):
-    report = ROOT / f"{method.lower()}_results/mau.resources.log"
+    report = WEEK5_ARTIFACTS / f"{method.lower()}_results/mau.resources.log"
     header = []
     active_stages = []
     for line in report.read_text(encoding="utf-8").splitlines():
