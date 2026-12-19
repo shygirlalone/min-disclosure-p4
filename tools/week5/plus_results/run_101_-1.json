@@ -1,0 +1,159 @@
+{
+  "before": {
+    "queues": {
+      "0": 2
+    },
+    "cats": [
+      {
+        "cat": 1,
+        "packets": 2,
+        "pipes": {
+          "1": {
+            "psn": 1,
+            "pse": 1,
+            "sent": 2987078536,
+            "echo": 2987398267,
+            "pair_gap_ticks": 319731
+          }
+        }
+      }
+    ]
+  },
+  "after": {
+    "queues": {
+      "0": 502
+    },
+    "cats": [
+      {
+        "cat": 1,
+        "packets": 52,
+        "pipes": {
+          "1": {
+            "psn": 581,
+            "pse": 581,
+            "sent": 2354086474,
+            "echo": 2354121346,
+            "pair_gap_ticks": 34872
+          }
+        }
+      },
+      {
+        "cat": 2,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 583,
+            "pse": 583,
+            "sent": 2354157257,
+            "echo": 2354193850,
+            "pair_gap_ticks": 36593
+          }
+        }
+      },
+      {
+        "cat": 3,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 585,
+            "pse": 585,
+            "sent": 2354230627,
+            "echo": 2354266496,
+            "pair_gap_ticks": 35869
+          }
+        }
+      },
+      {
+        "cat": 4,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 587,
+            "pse": 587,
+            "sent": 2354302431,
+            "echo": 2354337854,
+            "pair_gap_ticks": 35423
+          }
+        }
+      },
+      {
+        "cat": 5,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 589,
+            "pse": 589,
+            "sent": 2354373346,
+            "echo": 2354407837,
+            "pair_gap_ticks": 34491
+          }
+        }
+      },
+      {
+        "cat": 6,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 591,
+            "pse": 591,
+            "sent": 2354443166,
+            "echo": 2354479575,
+            "pair_gap_ticks": 36409
+          }
+        }
+      },
+      {
+        "cat": 7,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 593,
+            "pse": 593,
+            "sent": 2354516427,
+            "echo": 2354552401,
+            "pair_gap_ticks": 35974
+          }
+        }
+      },
+      {
+        "cat": 8,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 595,
+            "pse": 595,
+            "sent": 2354588533,
+            "echo": 2354623752,
+            "pair_gap_ticks": 35219
+          }
+        }
+      },
+      {
+        "cat": 9,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 597,
+            "pse": 597,
+            "sent": 2354659781,
+            "echo": 2354694785,
+            "pair_gap_ticks": 35004
+          }
+        }
+      },
+      {
+        "cat": 10,
+        "packets": 50,
+        "pipes": {
+          "1": {
+            "psn": 599,
+            "pse": 599,
+            "sent": 2354730251,
+            "echo": 2354766152,
+            "pair_gap_ticks": 35901
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+    "first": "endb",
+    "last": "final",
+    "files": ["data0.gz","data64.gz","data128.gz","data192.gz"],
+    "lo": 0,
+    "hi": 256
+}

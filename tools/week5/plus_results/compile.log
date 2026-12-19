@@ -1,0 +1,13 @@
+[  0%] Built target driver
+[  0%] Built target bf-p4c
+[100%] Generating week5_plus/tofino/bf-rt.json
+warning: Parser state min_parse_depth_accept_loop will be unrolled up to 3 times due to @pragma max_loop_depth.
+warning: Parser state min_parse_depth_accept_loop will be unrolled up to 3 times due to @pragma max_loop_depth.
+warning: ingress::$tmp2 is read in ingress deparser, but it is totally or partially uninitialized
+
+Number of ERRORs: 0
+Number of WARNINGs: 3
+
+[100%] Built target week5_plus-tofino
+Scanning dependencies of target week5_plus
+[100%] Built target week5_plus
