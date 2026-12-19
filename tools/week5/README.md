@@ -10,6 +10,8 @@
 
 资源取自各自编译器报告，包含验证逻辑。三种时延的测量边界不同，不宜直接比较。Sidekick 未集成完整 QUIC，Mazu 使用合成样本，不能据此推断生产检测精度。
 
+[三套对比方案的单包时延与七项硬件资源汇总](BASELINE-COMPARISON.md)
+
 ## Case 1 · 双 CM Sketch 实测
 
 [实验设计与复核说明](cms/README.md) · [交互报告，下载后浏览器打开](cms_results/report.html) · [全部分类指标](cms_results/summary.csv) · [高估明细](cms_results/errors.csv) · [逐流计数](cms_results/flows.csv)
