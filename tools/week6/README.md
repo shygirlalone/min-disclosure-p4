@@ -22,6 +22,21 @@
 
 Stage 为 MAU 报告中有资源分配的物理 stage 编号数，PLUS 为 0–4，Sidekick 为 0–1，Mazu 为 0–3。其余列取各 stage 的分配总和。SRAM 和 TCAM 为 MAU 块数，VLIW 为指令槽数，Hashbit 为哈希输出位数，ALU 合计报告的 Meter ALU 和 Stats ALU。资源包括回环及观测逻辑。[PLUS 报告](../week5/plus_results/mau.resources.log) · [Sidekick 报告](../week5/sidekick_results/mau.resources.log) · [Mazu 报告](../week5/mazu_results/mau.resources.log)
 
+## min_disc 动作寄存器合并前后
+
+两套默认构建均在同一 Tofino-1、BF-SDE 9.10.0 和 5/0 回环链路上实测。使用已登记的 IPv4/TCP 流，流 ID 和槽位均为 1，缓存为空。每套发送 1,100 个 256 字节帧（不含 FCS），前 100 个预热，后 1,000 个统计。目标速率同为 500 包/秒，正式样本的实测速率分别为 500.018 和 500.007 包/秒。以 R4 网卡硬件 RX 减 TX 时间戳，交换机包序号为每次测量增加 1,100。
+
+| 默认构建 | 样本 | 最大 (ns) | 最小 (ns) | 平均 (ns) | 中位 (ns) | Stage | SRAM | VLIW | Gateway | Hashbit | ALU | TCAM |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 原版 | 1000 | 4813 | 1420 | 1478.522 | 1459 | 12 | 73 | 37 | 50 | 662 | 15 | 12 |
+| 合并优先级和端口寄存器 | 1000 | 2189 | 1446 | 1504.006 | 1485 | 12 | 71 | 37 | 47 | 606 | 14 | 11 |
+
+合并版用一个 32 位动作字保存原来两个寄存器中的 8 位优先级和 8 位目标端口。标签更新写入两个字段，撤销清零整个动作字。SRAM 减少 2 块，Gateway 减少 3 个，Hashbit 减少 56 位，ALU 和 TCAM 各减少 1，Stage 和 VLIW 数量相同。单轮测试的平均和中位时延分别增加 25.484 ns 和 26 ns，最大值降低 2624 ns。单轮最大值不足以判断尾时延改善。
+
+动作验收使用同源的 `MD_WEEK4_QUEUE_OBSERVE` 构建。下发优先级 3、更新为 1、撤销后各发送 100 帧，实际出队增量依次是 Q3 +100、Q1 +100、Q0 +100。撤销后 ingress 动作字和两侧标签缓存均为 0。另下发重定向标签，读回目标端口 172、优先级 0，再撤销并读回清零。重定向试验验证了缓存写入与清除，未发数据包验证端口 172 的实际收包。[动作与出队快照](latency_results/min_disc_actions.json)
+
+[原版时延样本](latency_results/min_disc_before.csv) · [合并版时延样本](latency_results/min_disc_after.csv) · [原版 MAU 资源](latency_results/min_disc_before_mau.txt) · [合并版 MAU 资源](latency_results/min_disc_after_mau.txt)
+
 ## Case 2 共用流水线参考
 
 Tofino-1 单口回环真机记录。每种方案取 40 轮各自的第一个数据包，全部在 Q0，记录的入队深度均为 0。
@@ -38,9 +53,12 @@ Tofino-1 单口回环真机记录。每种方案取 40 轮各自的第一个数�
 
 在独占测试窗口分别加载三套原型并启用交换机 5/0 端口。R4 上先读取网卡原有的硬件时间戳设置，再启用硬件 TX 和全包硬件 RX 时间戳。对每套已加载的原型，在 R4 执行 `sudo python3 -B measure_latency.py <plus|sidekick|mazu> enp101s0f1`，保存标准输出的 CSV。测试结束后恢复网卡原设置。
 
+测 min_disc 时，在交换机上从仓库根目录运行 `python3 -B -m tools.week6.min_disc_hw --setup` 注册测试 TCP 流和合同。在 R4 将测时脚本的原型参数改为 `min_disc`。动作验收加载合并后的观测构建并重新执行设置，在 R4 依次运行 `sudo python3 -B -m tools.week6.min_disc_actions enp101s0f1 <q3|q1|revoke> --count 100`，每轮之后在交换机运行 `python3 -B -m tools.week6.min_disc_hw` 读取快照。
+
 在仓库根目录运行以下命令分别复算独立原型与 Case 2 表格。
 
 ```bash
 python tools/week6/baseline_comparison.py
 python tools/week6/baseline_comparison.py --case2
+python tools/week6/baseline_comparison.py --min-disc
 ```

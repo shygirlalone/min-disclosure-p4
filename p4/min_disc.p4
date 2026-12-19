@@ -132,10 +132,7 @@ control MyIngress(inout headers hdr,
     Register<bit<32>, bit<8>>(16) reg_ing_lbl;    // func + valid（白名单表常量整字）
     Register<bit<32>, bit<8>>(16) reg_ing_dl;     // 低 16 位 deadline
     Register<bit<32>, bit<8>>(16) reg_ing_flow;   // 低 16 位 flow_id
-    Register<bit<32>, bit<8>>(16) reg_ing_port;   // 低 8 位 目标端口（D27 拆出，写入零运算）
-
-    // ---- Week2 S2（小邹加）：priority 单独一个寄存器（照 D27：拆分，写入零运算）----
-    Register<bit<32>, bit<8>>(16) reg_ing_pri;
+    Register<bit<32>, bit<8>>(16) reg_ing_action; // [15:8] 优先级，[7:0] 目标端口
 
 
 
@@ -213,25 +210,13 @@ control MyIngress(inout headers hdr,
             v = meta.ing_flow_word;
         }
     };
-    // ---- reg_ing_port：目标端口单独一个寄存器（D27）----
-    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_ing_port) ing_port_ra = {
+    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_ing_action) ing_action_ra = {
         void apply(inout bit<32> v, out bit<32> out_v) { out_v = v; }
     };
-    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_ing_port) ing_port_wr_ra = {
+    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_ing_action) ing_action_wr_ra = {
         void apply(inout bit<32> v, out bit<32> out_v) {
             out_v = v;
-            v = meta.ing_port_word;
-        }
-    };
-
-    // ---- reg_ing_pri：目标优先级（D27 独立寄存器，写入零扩展）----
-    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_ing_pri) ing_pri_ra = {
-        void apply(inout bit<32> v, out bit<32> out_v) { out_v = v; }
-    };
-    RegisterAction<bit<32>, bit<8>, bit<32>>(reg_ing_pri) ing_pri_wr_ra = {
-        void apply(inout bit<32> v, out bit<32> out_v) {
-            out_v = v;
-            v = meta.ing_pri_word;
+            v = meta.ing_action_word;
         }
     };
 
@@ -303,10 +288,6 @@ control MyIngress(inout headers hdr,
             (16w0xFFFF .. 16w0xFFFF) : ing_exp_never();
         }
     }
-
-    // ★ Week2 S2（小邹加）：priority 单独寄存器（见 reg_ing_pri）。
-    //   试过塞进 reg_ing_dl 高 16 位，但 `(bit<32>)rx_dl_raw | pri_word` 报
-    //   `action spanning multiple stages`；拆成独立寄存器后写入是纯零扩展。
 
     // ★ Week2 S3（小邹加）：action_id -> 常量字，写进 reg_ing_lbl 的 [11:4]。
     //   与 func_word 只做一次同宽或（32|32），符合 D26 的单运算约束。
@@ -381,14 +362,10 @@ control MyIngress(inout headers hdr,
                     ing_lbl_wr_ra.execute(meta.slot);
                     meta.ing_flow_word = 32w0;
                     ing_flow_wr_ra.execute(meta.slot);
-                    meta.ing_port_word = 32w0;
-                    ing_port_wr_ra.execute(meta.slot);
-                    // ★ 小邹补：deadline 与 priority 也必须一起清，
-                    //   否则 exec 用的还是旧优先级 / 旧 deadline。
+                    meta.ing_action_word = 32w0;
+                    ing_action_wr_ra.execute(meta.slot);
                     meta.ing_dl_word = 32w0;
                     ing_dl_wr_ra.execute(meta.slot);
-                    meta.ing_pri_word = 32w0;
-                    ing_pri_wr_ra.execute(meta.slot);
                 } else {
                     ing_label_func.apply();     // func_ok + func_word（常量含 valid）
                     ing_label_act.apply();      // action_id -> 常量字（选 sketch）
@@ -403,19 +380,13 @@ control MyIngress(inout headers hdr,
                             // deadline 在接收时算一次：now + expiry（16 位自然回绕）
                             bit<16> rx_dl_raw = (bit<16>)(meta.now_tick + meta.ing_exp_raw);
                             meta.ing_dl_word = (bit<32>)rx_dl_raw;
-                            meta.ing_pri_word = (bit<32>)hdr.action_label.priority;
-
-                            // ★ D27：flow_id 与端口各占一个寄存器，写入都是纯
-                            //   零扩展（0 运算），不再有 `<<16 | ` 这种两级依赖。
-                            //   action_id 推迟到 S3（MEASURE 另开寄存器）。
+                            meta.ing_action_word = 16w0 ++ hdr.action_label.priority ++ hdr.action_label.egress_port;
                             meta.ing_flow_word = (bit<32>)hdr.action_label.flow_id;
-                            meta.ing_port_word = (bit<32>)hdr.action_label.egress_port;
 
                             ing_lbl_wr_ra.execute(meta.slot);
                             ing_dl_wr_ra.execute(meta.slot);
                             ing_flow_wr_ra.execute(meta.slot);
-                            ing_port_wr_ra.execute(meta.slot);
-                            ing_pri_wr_ra.execute(meta.slot);
+                            ing_action_wr_ra.execute(meta.slot);
                         }
                     }
                 }
@@ -450,13 +421,13 @@ control MyIngress(inout headers hdr,
 
             bit<32> idl = ing_dl_ra.execute(meta.slot);
             meta.ing_deadline_raw = (bit<16>)idl;
-            meta.ing_pri          = (bit<8>)(ing_pri_ra.execute(meta.slot));   // S2：独立寄存器读
 
             // 读动作内直接算「本次 flow_id − 缓存 flow_id」，0 = 命中本流
             meta.ing_flow_diff = ing_flow_ra.execute(meta.slot);
 
-            bit<32> iport = ing_port_ra.execute(meta.slot);
-            meta.ing_egress_port = (bit<8>)iport;
+            bit<32> action_word = ing_action_ra.execute(meta.slot);
+            meta.ing_egress_port = action_word[7:0];
+            meta.ing_pri = action_word[15:8];
 
             meta.ing_ddead = (bit<16>)(meta.now_tick - meta.ing_deadline_raw);
             ing_expired_decide.apply();   // valid + 有符号差值 → 是否过期

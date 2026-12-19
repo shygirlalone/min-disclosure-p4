@@ -42,7 +42,10 @@ def latency_samples():
 
 
 def mau_resources(method):
-    report = WEEK5_ARTIFACTS / f"{method.lower()}_results/mau.resources.log"
+    if method in ("min_disc_before", "min_disc_after"):
+        report = WEEK6 / "latency_results" / f"{method}_mau.txt"
+    else:
+        report = WEEK5_ARTIFACTS / f"{method.lower()}_results/mau.resources.log"
     header = []
     active_stages = []
     for line in report.read_text(encoding="utf-8").splitlines():
@@ -79,13 +82,16 @@ def prototype_samples(method):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case2", action="store_true", help="use the shared pipeline reference")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--case2", action="store_true", help="use the shared pipeline reference")
+    mode.add_argument("--min-disc", action="store_true", help="compare original and packed min_disc")
     args = parser.parse_args()
     reference = latency_samples() if args.case2 else None
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("baseline", "samples", "max_ns", "min_ns", "mean_ns", "median_ns",
                      "stage", "sram", "vliw", "gateway", "hashbit", "alu", "tcam", "tx_pps"))
-    for name in BASELINES:
+    methods = ("min_disc_before", "min_disc_after") if args.min_disc else BASELINES
+    for name in methods:
         values, rate = (reference[name], "") if args.case2 else prototype_samples(name)
         writer.writerow((name, len(values), max(values), min(values), statistics.mean(values),
                          statistics.median(values), *mau_resources(name), rate))

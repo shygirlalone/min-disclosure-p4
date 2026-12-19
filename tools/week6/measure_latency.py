@@ -19,7 +19,27 @@ PACKET_OUTGOING = 4
 COOKIE = b"week6-HW"
 
 
+def internet_checksum(data):
+    words = sum(struct.unpack(f"!{len(data) // 2}H", data))
+    words = (words & 0xFFFF) + (words >> 16)
+    return (~((words & 0xFFFF) + (words >> 16))) & 0xFFFF
+
+
+def min_disc_frame(mac, seq):
+    src, dst = 0xC0000201, 0xC0000202
+    tcp_len = FRAME_SIZE - 14 - 20
+    payload = bytes(tcp_len - 20 - len(COOKIE) - 4) + COOKIE + struct.pack("!I", seq)
+    tcp = struct.pack("!HHIIBBHHH", 40001, 443, seq, 1, 0x50, 0x10, 4096, 0, 0)
+    pseudo = struct.pack("!IIBBH", src, dst, 0, 6, tcp_len)
+    tcp = tcp[:16] + struct.pack("!H", internet_checksum(pseudo + tcp + payload)) + tcp[18:]
+    ip = struct.pack("!BBHHHBBHII", 0x45, 0, tcp_len + 20, seq, 0, 64, 6, 0, src, dst)
+    ip = ip[:10] + struct.pack("!H", internet_checksum(ip)) + ip[12:]
+    return mac + mac + b"\x08\x00" + ip + tcp + payload
+
+
 def frame(baseline, mac, seq):
+    if baseline == "min_disc":
+        return min_disc_frame(mac, seq)
     port = {"plus": 44444, "sidekick": 44445, "mazu": 443}[baseline]
     if baseline == "plus":
         payload = struct.pack("!IQII", 0xD8007FF0, 1, seq, 0)
@@ -33,10 +53,7 @@ def frame(baseline, mac, seq):
     payload += COOKIE + struct.pack("!I", seq)
     ip = struct.pack("!BBHHHBBHII", 0x45, 0, udp_len + 20, seq, 0, 64, 17, 0,
                      0xC0000201, 0xC0000202)
-    words = sum(struct.unpack("!10H", ip))
-    words = (words & 0xFFFF) + (words >> 16)
-    checksum = (~((words & 0xFFFF) + (words >> 16))) & 0xFFFF
-    ip = ip[:10] + struct.pack("!H", checksum) + ip[12:]
+    ip = ip[:10] + struct.pack("!H", internet_checksum(ip)) + ip[12:]
     return mac + mac + b"\x08\x00" + ip + struct.pack("!HHHH", 40001, port, udp_len, 0) + payload
 
 
@@ -73,7 +90,7 @@ def sample(sock, poll, packet):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("baseline", choices=("plus", "sidekick", "mazu"))
+    parser.add_argument("baseline", choices=("plus", "sidekick", "mazu", "min_disc"))
     parser.add_argument("interface")
     args = parser.parse_args()
     writer = csv.writer(sys.stdout, lineterminator="\n")

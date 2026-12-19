@@ -155,7 +155,8 @@ def clear_cms(info, target, P):
 
 
 def dump_regs(info, target, P):
-    for name in ("reg_ing_lbl", "reg_ing_dl", "reg_ing_flow", "reg_ing_port", "reg_ing_pri", "reg_dbg_port"):
+    for name in ("reg_ing_lbl", "reg_ing_dl", "reg_ing_flow", "reg_ing_action",
+                 "reg_ing_port", "reg_ing_pri", "reg_dbg_port"):
         try:
             tbl = info.table_get(f"pipe.MyIngress.{name}")
         except Exception as ex:
@@ -292,7 +293,7 @@ def reset_ing(info, target, P, slots=16):
       重复实验时如果判决不翻转，agent 不会发 REVOKE，ingress 会一直用旧标签。
       重新打流前把两边一起清，才是真正的「从零开始」。
     """
-    for name in ("reg_ing_lbl", "reg_ing_dl", "reg_ing_flow",
+    for name in ("reg_ing_lbl", "reg_ing_dl", "reg_ing_flow", "reg_ing_action",
                  "reg_ing_port", "reg_ing_pri"):
         try:
             tbl = info.table_get(f"pipe.MyIngress.{name}")

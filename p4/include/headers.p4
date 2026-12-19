@@ -164,7 +164,7 @@ const bit<8>  PRIORITY_MAX = 15;
 //   reg_ing_lbl[16]   每流：function_id + valid（常量整字）
 //   reg_ing_dl[16]    每流：deadline（接收时算一次，低 16 位）
 //   reg_ing_flow[16]  每流：完整 flow_id（低 16 位）
-//   reg_ing_port[16]  每流：egress_port（低 8 位，D27 拆出）
+//   reg_ing_action[16] 每流：优先级（[15:8]）和目标端口（[7:0]）
 //   reg_ing_ctx[16]   每流：最后接受的 context_id（S4 引入）
 //
 // reg_ing_lbl 位布局（与 egress 的 reg_label 布局不同，互不相干）：
@@ -185,10 +185,9 @@ const bit<8>  ING_LBL_VALID_BIT    = 24;
 //   永远不过期只作为协议保留值；精确无穷语义只由 egress 的 never 位承担。
 const bit<16> ING_NEVER_EXPIRY    = 16w0x7FFF;
 
-// reg_ing_flow / reg_ing_port 位布局（D27）：
+// reg_ing_flow / reg_ing_action 位布局：
 //   reg_ing_flow 低 16 位 = flow_id（防槽位串流）
-//   reg_ing_port 低 8 位  = egress_port（PORT_REDIRECT 的目标端口）
-//   ★ 拆成两个寄存器后两个写入都是纯零扩展，0 次 ALU 运算。
+//   reg_ing_action [15:8] = priority，[7:0] = egress_port
 const bit<8>  ING_FLOW_FLOW_SHIFT  = 0;   // bit0..15：flow_id
 const bit<8>  ING_PORT_SHIFT       = 0;   // bit0..7：egress_port
 
@@ -389,7 +388,7 @@ struct metadata {
 
     // 标签整字（每个寄存器至多一次 32 位运算，见 D26）
     bit<32> ing_func_word;     // 白名单表常量：0x01000000 | function_id（自带 valid）
-    bit<32> ing_port_word;     // egress_port 零扩展（D27 独立寄存器，不再移位拼接）
+    bit<32> ing_action_word;   // [15:8] 优先级，[7:0] 目标端口
     bit<16> ing_exp_raw;       // 有效 expiry；0xFFFF 被表改写成 ING_NEVER_EXPIRY
     bit<32> ing_lbl_word;      // 写入 reg_ing_lbl 的整字
     bit<32> ing_dl_word;       // 写入 reg_ing_dl 的整字（低 16 位 deadline）
@@ -407,8 +406,7 @@ struct metadata {
     bit<1>  ing_do_exec;
 
     // ---- Week2 S2/S3（小邹加，2026-10-30 合并）：优先级 + cm-sketch ----
-    bit<8>  ing_pri;           // 从 reg_ing_pri 读出的 priority
-    bit<32> ing_pri_word;      // priority 常量字（整字写入 reg_ing_pri）
+    bit<8>  ing_pri;           // 从 reg_ing_action 读出的优先级
     bit<5>  ing_cms_i0;        // sketch 列下标 = flow_id[4:0]
     bit<32> ing_cms_cnt;       // sketch RMW 返回值
     bit<8>  ing_act;           // 从 reg_ing_lbl[11:4] 取出的 action_id（0/1 选 sketch）
