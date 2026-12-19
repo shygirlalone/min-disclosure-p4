@@ -1,5 +1,6 @@
-"""Recompute first-packet Case 2 latency and independent prototype MAU totals."""
+"""Recompute prototype latency, optionally using the Week5 Case 2 reference."""
 
+import argparse
 import csv
 import gzip
 import json
@@ -7,8 +8,10 @@ import statistics
 import sys
 from pathlib import Path
 
+from measure_latency import SAMPLES, WARMUP
 
-WEEK5_ARTIFACTS = Path(__file__).resolve().parents[1] / "week5"
+WEEK6 = Path(__file__).resolve().parent
+WEEK5_ARTIFACTS = WEEK6.parent / "week5"
 BASELINES = ("PLUS", "Sidekick", "Mazu")
 
 
@@ -57,13 +60,35 @@ def mau_resources(method):
     raise ValueError(f"Missing MAU totals in {report}")
 
 
+def prototype_samples(method):
+    with (WEEK6 / "latency_results" / f"{method.lower()}.csv").open(newline="", encoding="ascii") as trace:
+        records = list(csv.DictReader(trace))
+    if len(records) != SAMPLES:
+        raise ValueError(f"Expected {SAMPLES} samples for {method}")
+    times = []
+    samples = []
+    for seq, row in enumerate(records, WARMUP + 1):
+        tx, rx, latency = (int(row[key]) for key in ("tx_hw_ns", "rx_hw_ns", "latency_ns"))
+        if (int(row["seq"]) != seq or not 0 < latency == rx - tx
+                or (times and tx <= times[-1])):
+            raise ValueError(f"Invalid sample for {method}, sequence {seq}")
+        times.append(tx)
+        samples.append(latency)
+    return samples, (len(times) - 1) * 1e9 / (times[-1] - times[0])
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case2", action="store_true", help="use the shared pipeline reference")
+    args = parser.parse_args()
+    reference = latency_samples() if args.case2 else None
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("baseline", "samples", "max_ns", "min_ns", "mean_ns", "median_ns",
-                     "stage", "sram", "vliw", "gateway", "hashbit", "alu", "tcam"))
-    for name, values in latency_samples().items():
+                     "stage", "sram", "vliw", "gateway", "hashbit", "alu", "tcam", "tx_pps"))
+    for name in BASELINES:
+        values, rate = (reference[name], "") if args.case2 else prototype_samples(name)
         writer.writerow((name, len(values), max(values), min(values), statistics.mean(values),
-                         statistics.median(values), *mau_resources(name)))
+                         statistics.median(values), *mau_resources(name), rate))
 
 
 if __name__ == "__main__":
