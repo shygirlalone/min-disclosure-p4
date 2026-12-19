@@ -1,0 +1,62 @@
+[
+  {
+    "action": "q3",
+    "packets": 100,
+    "cache": {
+      "reg_ing_lbl": 16777218,
+      "reg_ing_action": 768,
+      "reg_label": 16908288,
+      "reg_pkt_seq": 100
+    },
+    "queues": {
+      "0": 0,
+      "1": 0,
+      "2": 0,
+      "3": 100,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "7": 0
+    }
+  },
+  {
+    "action": "q1",
+    "packets": 100,
+    "cache": {
+      "reg_ing_lbl": 16777218,
+      "reg_ing_action": 256,
+      "reg_label": 16908288,
+      "reg_pkt_seq": 200
+    },
+    "queues": {
+      "0": 0,
+      "1": 100,
+      "2": 0,
+      "3": 100,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "7": 0
+    }
+  },
+  {
+    "action": "revoke",
+    "packets": 100,
+    "cache": {
+      "reg_ing_lbl": 0,
+      "reg_ing_action": 0,
+      "reg_label": 0,
+      "reg_pkt_seq": 300
+    },
+    "queues": {
+      "0": 100,
+      "1": 100,
+      "2": 0,
+      "3": 100,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "7": 0
+    }
+  }
+]

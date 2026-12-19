@@ -6,7 +6,7 @@
     # 1) 最小冒烟：只装上报目的地 + 阈值（不区分流）
     python3 md_ctl.py --server-ip 192.168.10.1 --dump
 
-    # 2) 正式实验：按五元组装 flow_key（四张表同映射）
+    # 2) 正式实验：按五元组装入口和出口流表
     python3 md_ctl.py --server-ip 192.168.10.1 --flows-file flows10.json
 
     # 3) 查/清 sketch
@@ -16,8 +16,7 @@
 flows10.json 格式：
     [{"src":"192.168.10.101","dst":"192.168.10.1","sport":40000,"dport":5001}, ...]
     flow_id = 序号+1（1..N），slot = flow_id（1..N，<=15）
-    ★ 四张表必须同映射：flow_key_ing / slot_map_ing_lbl（ingress），
-      flow_key / slot_map_lbl（egress）。
+    新版标签直接按已授权流号选槽。旧版额外安装两张槽位映射表。
 """
 import argparse
 import glob
@@ -97,12 +96,16 @@ def add(ap, info, target, P, tbl_name, key_tuples, action, data_tuples):
 
 
 def install_flows(info, target, P, flows):
-    """四张表同映射：五元组 -> (flow_id, slot)。"""
+    """入口和出口使用同一映射，兼容带独立标签槽位表的旧构建。"""
+    if len(flows) > 15:
+        raise ValueError("at most 15 registered flows")
+    slot_tables = ("pipe.MyIngress.slot_map_ing_lbl", "pipe.MyEgress.slot_map_lbl")
+    present = [name in info.table_dict for name in slot_tables]
+    if any(present) and not all(present):
+        raise ValueError("incomplete ingress/egress slot mapping tables")
     for i, f in enumerate(flows):
         fid = i + 1
         slot = fid
-        if slot > 15:
-            raise SystemExit("slot 超过 15：flow 数必须 <= 15（16 槽，0 留给未登记）")
         tuples = [
             gc.KeyTuple("hdr.ipv4.srcAddr", ip_to_int(f["src"])),
             gc.KeyTuple("hdr.ipv4.dstAddr", ip_to_int(f["dst"])),
@@ -115,12 +118,11 @@ def install_flows(info, target, P, flows):
         add(None, info, target, P, "pipe.MyEgress.flow_key", tuples,
             "MyEgress.set_flow",
             [gc.DataTuple("fid", fid), gc.DataTuple("s", slot)])
-        add(None, info, target, P, "pipe.MyIngress.slot_map_ing_lbl",
-            [gc.KeyTuple("hdr.action_label.flow_id", fid)],
-            "MyIngress.set_slot_ing", [gc.DataTuple("s", slot)])
-        add(None, info, target, P, "pipe.MyEgress.slot_map_lbl",
-            [gc.KeyTuple("hdr.action_label.flow_id", fid)],
-            "MyEgress.set_slot", [gc.DataTuple("s", slot)])
+        if all(present):
+            for table, action in zip(slot_tables, ("MyIngress.set_slot_ing", "MyEgress.set_slot")):
+                add(None, info, target, P, table,
+                    [gc.KeyTuple("hdr.action_label.flow_id", fid)],
+                    action, [gc.DataTuple("s", slot)])
         print(f"  flow {fid:2d} slot {slot:2d}  {f['src']}:{f['sport']} -> {f['dst']}:{f['dport']}")
 
 
@@ -320,6 +322,8 @@ def install_contract(table, target, program, grant):
     source = int(grant["server_mac"].replace(":", ""), 16)
     keys, data = [], []
     for flow, actions in grant["flows"].items():
+        if not 1 <= int(flow) <= 15:
+            raise ValueError("contract flow ID must be in 1..15")
         todo = [(MSG_ACTION_LABEL, a) for a in actions] + [(MSG_LABEL_REVOKE, [FUNC_NOOP, 0, 0, 0])]
         for msg_type, action in todo:
             function, action_id, priority, egress = action

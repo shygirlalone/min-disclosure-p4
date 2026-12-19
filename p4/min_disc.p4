@@ -84,8 +84,8 @@
  *  · 队列深度只有 egress 读得到，所以 Week1 逻辑收敛在 egress（D1）。
  *    Week2 的 ingress 动作（qid / 出端口 / sketch）另建一套缓存（D25），
  *    两个 block 之间不共享任何 Register。
- *  · 槽位 = slot_map(flow_id[7:0]) = flow_id[7:4]（16 槽）。
- *    ★ 槽位必须由表产出：bf-p4c 不接受计算值直接当寄存器索引。
+ *  · 槽位 = 已授权的 flow_id（1..15），槽 0 留给未登记流。
+ *    数据包用流表给出的槽位，标签包使用已授权的流号。
  *    reg_label_flow 存完整 flow_id，执行前比对，防止两条流因槽位相同而
  *    互相命中（D24）。10 条流实验必须选低 4 位互不相同的流，或等 P6 的
  *    精确映射表。
@@ -151,12 +151,7 @@ control MyIngress(inout headers hdr,
     // ★ 2026-10-23 D27：flow_id 不再由数据面异或计算。
     //   bf-p4c 无法把多级异或放进单个 action（`action spanning multiple
     //   stages`），且 copy-prop 会把表达式跨表重新内联，中间插表也挡不住。
-    //   改为**控制面按五元组下发**：数据面查 flow_key_ing 得到 (flow_id, slot)，
-    //   标签面查 slot_map_ing_lbl 得到 slot。两张表必须由同一个控制面脚本
-    //   安装，且 flow_id → slot 的映射与五元组 → slot 的映射一致。
     action set_flow_ing(bit<16> fid, bit<8> s) { meta.flow_id = fid; meta.slot = s; }
-    action set_slot_ing(bit<8> s) { meta.slot = s; }
-
     table flow_key_ing {
         key = { hdr.ipv4.srcAddr : exact;
                 hdr.ipv4.dstAddr : exact;
@@ -167,12 +162,6 @@ control MyIngress(inout headers hdr,
         // 未登记的流：flow_id = 0xFFFF（控制面禁用值），槽位 0。
         // 该槽位里即便有标签，flow 比对也必然失败 → 不执行任何动作。
         default_action = set_flow_ing(16w0xFFFF, 8w0);
-    }
-    table slot_map_ing_lbl {
-        key = { hdr.action_label.flow_id : exact; }
-        actions = { set_slot_ing; }
-        size = 64;
-        default_action = set_slot_ing(8w0);
     }
 
     // ===================== 寄存器动作 =====================
@@ -350,8 +339,8 @@ control MyIngress(inout headers hdr,
              *  ★ 处理完**不丢弃**，照常交给 egress：
              *    egress 还要做 Week1 的版本校验、落它自己那份缓存、再丢包。
              * ============================================================ */
-            // 槽位：标签携带的 flow_id → 控制面下发的槽位（D27）
-            slot_map_ing_lbl.apply();
+            // 合同按完整 flow_id 精确授权，控制面只登记 1..15，槽号等于流号。
+            meta.slot = hdr.action_label.flow_id[7:0];
 
             ing_label_type.apply();
             if (meta.ing_type_ok == 1) {
@@ -475,10 +464,7 @@ control MyEgress(inout headers hdr,
     //   reg_label[16]      每流：动作标签缓存
     //   reg_label_flow[16] 每流：完整 flow_id + 标签版本
     Register<bit<32>, bit<16>>(1) reg_cfg;
-    // ★ 2026-10-17：寄存器索引必须是「表输出 PHV」。
-    //   bf-p4c 对 XOR 计算值直接当索引报 `The index is too complex`；
-    //   16/256 槽、4/8 位切片都试过，均失败。现在先由 slot_map 表
-    //   把 flow_id[7:0] 映射成 0..15，slot 是表动作的输出。
+    // 数据包与授权标签共用 1..15 号槽位，槽 0 留给未登记流。
     Register<bit<32>, bit<8>>(16) reg_ctx_last;
     Register<bit<32>, bit<8>>(16) reg_ver;
     Register<bit<32>, bit<8>>(16) reg_rep_ver;
@@ -549,23 +535,7 @@ control MyEgress(inout headers hdr,
         default_action = set_report_ok(0);
     }
 
-    // ===================== 槽位映射：让寄存器索引由表产出 =====================
-    // ★ bf-p4c 不接受 XOR 计算值直接当 RegisterAction 的索引（报
-    //   `The index is too complex`）。把 flow_id[7:0] 经这张 16 项 range 表
-    //   映射成 0..15，meta.slot 就是表动作输出的 PHV，索引形状一定简单。
-    //   ★ 映射 = flow_id[7:4]；10 条流实验仍建议选低 4 位互不相同的流。
-    // ★ bf-p4c 不允许同一张表在一个 control 里 apply 两次（next-table 信息
-    //   无法传播），因此标签面和数据面各用一张表。
-    // ★ D27：与 ingress 相同 —— 流标识由控制面下发，数据面零异或。
-    //   两张表必须与 ingress 的两张同内容、同映射（同一控制面脚本安装）。
-    action set_slot(bit<8> s) { meta.slot = s; }
     action set_flow(bit<16> fid, bit<8> s) { meta.flow_id = fid; meta.slot = s; }
-    table slot_map_lbl {
-        key = { hdr.action_label.flow_id : exact; }
-        actions = { set_slot; }
-        size = 64;
-        default_action = set_slot(8w0);
-    }
     table flow_key {
         key = { hdr.ipv4.srcAddr : exact;
                 hdr.ipv4.dstAddr : exact;
@@ -745,36 +715,30 @@ control MyEgress(inout headers hdr,
     // ★ 三指标判决（2026-10-22 简化）：bf-p4c 既不许两个 PHV 直接比大小
     //   （"one operand of >= must be constant"），也不接受「差值取切片 / 比 0」
     //   （"action spanning multiple stages" / "condition expression too complex"）。
-    //   最终做法：apply() 里只做三条减法，判决交给一张三项 range 表。
+    //   apply() 里只做三条减法，判决交给一张三键三态匹配表。
     //   减法走 8 位无符号（D28）：差值只有 -15..15，负值回绕到 241..255，
     //   所以边界仍是常量 16：
     //     dq < 16  ⇔ q >= th（无借位，违规）  dq >= 16 ⇔ q < th
     //     dl < 16  ⇔ l >= th                  dl >= 16 ⇔ l < th
     //     dp >= 16 ⇔ p <  th（有借位，违规）  dp < 16  ⇔ p >= th
-    action vd0() { meta.verdict_now = 3w0; }
-    action vd1() { meta.verdict_now = 3w1; }
-    action vd2() { meta.verdict_now = 3w2; }
-    action vd3() { meta.verdict_now = 3w3; }
-    action vd4() { meta.verdict_now = 3w4; }
-    action vd5() { meta.verdict_now = 3w5; }
-    action vd6() { meta.verdict_now = 3w6; }
-    action vd7() { meta.verdict_now = 3w7; }
+    // 高四位为零等价于差值小于 16。按匹配的零字段数从多到少排列，
+    // 先匹配更具体的规则。三项均非零时只有路径违规，默认输出 4。
+    action set_verdict(bit<3> value) { meta.verdict_now = value; }
     table verdict_map {
-        key = { meta.dq : range;
-                meta.dl : range;
-                meta.dp : range; }
-        actions = { vd0; vd1; vd2; vd3; vd4; vd5; vd6; vd7; }
-        size = 16;
-        default_action = vd0;
+        key = { meta.dq[7:4] : ternary;
+                meta.dl[7:4] : ternary;
+                meta.dp[7:4] : ternary; }
+        actions = { set_verdict; }
+        size = 8;
+        const default_action = set_verdict(3w4);
         const entries = {
-            (8w0  .. 8w15, 8w0  .. 8w15, 8w0  .. 8w15) : vd3();   // Q L
-            (8w0  .. 8w15, 8w0  .. 8w15, 8w16 .. 8w255) : vd7();  // Q L P
-            (8w0  .. 8w15, 8w16 .. 8w255, 8w0  .. 8w15) : vd1();  // Q
-            (8w0  .. 8w15, 8w16 .. 8w255, 8w16 .. 8w255) : vd5(); // Q P
-            (8w16 .. 8w255, 8w0  .. 8w15, 8w0  .. 8w15) : vd2();  // L
-            (8w16 .. 8w255, 8w0  .. 8w15, 8w16 .. 8w255) : vd6(); // L P
-            (8w16 .. 8w255, 8w16 .. 8w255, 8w0  .. 8w15) : vd0(); // 无
-            (8w16 .. 8w255, 8w16 .. 8w255, 8w16 .. 8w255) : vd4();// P
+            (0, 0, 0) : set_verdict(3w3);
+            (0, 0, _) : set_verdict(3w7);
+            (0, _, 0) : set_verdict(3w1);
+            (_, 0, 0) : set_verdict(3w2);
+            (0, _, _) : set_verdict(3w5);
+            (_, 0, _) : set_verdict(3w6);
+            (_, _, 0) : set_verdict(3w0);
         }
     }
 
@@ -906,7 +870,7 @@ control MyEgress(inout headers hdr,
             meta.ddead = (bit<16>)(meta.now_tick - meta.label_deadline_raw);
             expired_decide.apply();
 
-            // ---- 步骤 3b: 本次判决（三条减法 + 一张 range 表，见 verdict_map）----
+            // ---- 步骤 3b: 本次判决（三条减法 + 一张三态匹配表，见 verdict_map）----
             meta.dq = meta.ctx_queue - meta.th_queue;
             meta.dl = meta.ctx_load  - meta.th_load;
             meta.dp = meta.ctx_path  - meta.th_path;
@@ -984,8 +948,8 @@ control MyEgress(inout headers hdr,
              *  标签包路径（服务器 → 交换机）
              *  ★ 校验顺序：先做不碰寄存器的检查，再做写操作。
              * ============================================================ */
-            // 槽位：标签携带的 flow_id → 控制面下发的槽位（D27）
-            slot_map_lbl.apply();
+            // 合同按完整 flow_id 精确授权，控制面只登记 1..15，槽号等于流号。
+            meta.slot = hdr.action_label.flow_id[7:0];
 
             // ★ 标签帧一律不上线：放在分支入口，后续各分支不必重复设置
             eg_intr_dprs_md.drop_ctl = 1;

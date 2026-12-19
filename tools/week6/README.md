@@ -17,19 +17,23 @@
 | PLUS | 1000 | 500.012 | 2112 | 1267 | 1328.088 | 1305 | 5 | 17 | 6 | 11 | 75 | 6（4 + 2） | 2 |
 | Sidekick | 1000 | 500.017 | 1868 | 1254 | 1314.582 | 1292 | 2 | 14 | 5 | 12 | 62 | 5（4 + 1） | 0 |
 | Mazu | 1000 | 499.987 | 2048 | 1267 | 1325.830 | 1306 | 4 | 14 | 7 | 6 | 101 | 5（4 + 1） | 0 |
+| min_disc 原版 | 1000 | 500.018 | 4813 | 1420 | 1478.522 | 1459 | 12 | 73 | 37 | 50 | 662 | 15（15 + 0） | 12 |
+| min_disc 合并寄存器 | 1000 | 500.007 | 2189 | 1446 | 1504.006 | 1485 | 12 | 71 | 37 | 47 | 606 | 14（14 + 0） | 11 |
+| min_disc 精简判决与槽位映射 | 1000 | 500.018 | 2330 | 1459 | 1509.645 | 1497 | 12 | 63 | 32 | 47 | 606 | 14（14 + 0） | 9 |
+
+2026-12-20 复测最后一行，其余五行从 12 月 19 日的记录复算。三个 min_disc 版本均使用已登记的 IPv4/TCP 流和空动作缓存，三个对比原型使用各自的 IPv4/UDP 测试路径。各版本的协议和处理功能存在差异。单独精简判决表的中间构建只有编译报告，缺少同条件时延样本。
+
+最新版将三项差值的高四位用于三态匹配，并直接使用已授权的流号 1–15 作为标签槽位。与合并寄存器版相比，SRAM 减少 8 块，VLIW 减少 5，TCAM 减少 2 块，Hash Dist Unit 从 9 增至 15。单轮中位时延增加 12 ns，平均增加 5.639 ns。正式测量时流 1 包序号从 0 增至 1100。[时延样本](latency_results/min_disc_slots.csv) · [默认版 MAU 资源](latency_results/min_disc_slots_mau.txt)
 
 三套原型分别发送并收到 1,100 帧，Q0 的硬件出队计数均从 0 增至 1,100，Q1–Q7 均为 0。PLUS 测 CAT 1 基本头路径，Sidekick 测流 1 的标识累加路径，Mazu 测流 1 的包长及入口时间记录路径。实测发包速率按正式样本的首尾硬件 TX 时间差计算。[PLUS 样本](latency_results/plus.csv) · [Sidekick 样本](latency_results/sidekick.csv) · [Mazu 样本](latency_results/mazu.csv)
 
 Stage 为 MAU 报告中有资源分配的物理 stage 编号数，PLUS 为 0–4，Sidekick 为 0–1，Mazu 为 0–3。其余列取各 stage 的分配总和。SRAM 和 TCAM 为 MAU 块数，VLIW 为指令槽数，Hashbit 为哈希输出位数，ALU 合计报告的 Meter ALU 和 Stats ALU。资源包括回环及观测逻辑。[PLUS 报告](../week5/plus_results/mau.resources.log) · [Sidekick 报告](../week5/sidekick_results/mau.resources.log) · [Mazu 报告](../week5/mazu_results/mau.resources.log)
 
+最新版单独开启 `MD_WEEK4_QUEUE_OBSERVE` 验收。流 1 下发优先级 3、更新为 1、撤销后三轮各 100 帧，硬件实际出队依次为 Q3、Q1、Q0。动作字依次为 768、256、0，撤销后入口和出口标签缓存同时清零。[最新版验收快照](latency_results/min_disc_slots_actions.json)
+
 ## min_disc 动作寄存器合并前后
 
 两套默认构建均在同一 Tofino-1、BF-SDE 9.10.0 和 5/0 回环链路上实测。使用已登记的 IPv4/TCP 流，流 ID 和槽位均为 1，缓存为空。每套发送 1,100 个 256 字节帧（不含 FCS），前 100 个预热，后 1,000 个统计。目标速率同为 500 包/秒，正式样本的实测速率分别为 500.018 和 500.007 包/秒。以 R4 网卡硬件 RX 减 TX 时间戳，交换机包序号为每次测量增加 1,100。
-
-| 默认构建 | 样本 | 最大 (ns) | 最小 (ns) | 平均 (ns) | 中位 (ns) | Stage | SRAM | VLIW | Gateway | Hashbit | ALU | TCAM |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 原版 | 1000 | 4813 | 1420 | 1478.522 | 1459 | 12 | 73 | 37 | 50 | 662 | 15 | 12 |
-| 合并优先级和端口寄存器 | 1000 | 2189 | 1446 | 1504.006 | 1485 | 12 | 71 | 37 | 47 | 606 | 14 | 11 |
 
 合并版用一个 32 位动作字保存原来两个寄存器中的 8 位优先级和 8 位目标端口。标签更新写入两个字段，撤销清零整个动作字。SRAM 减少 2 块，Gateway 减少 3 个，Hashbit 减少 56 位，ALU 和 TCAM 各减少 1，Stage 和 VLIW 数量相同。单轮测试的平均和中位时延分别增加 25.484 ns 和 26 ns，最大值降低 2624 ns。单轮最大值不足以判断尾时延改善。
 
@@ -55,9 +59,10 @@ Tofino-1 单口回环真机记录。每种方案取 40 轮各自的第一个数�
 
 测 min_disc 时，在交换机上从仓库根目录运行 `python3 -B -m tools.week6.min_disc_hw --setup` 注册测试 TCP 流和合同。在 R4 将测时脚本的原型参数改为 `min_disc`。动作验收加载合并后的观测构建并重新执行设置，在 R4 依次运行 `sudo python3 -B -m tools.week6.min_disc_actions enp101s0f1 <q3|q1|revoke> --count 100`，每轮之后在交换机运行 `python3 -B -m tools.week6.min_disc_hw` 读取快照。
 
-在仓库根目录运行以下命令分别复算独立原型与 Case 2 表格。
+在仓库根目录运行以下命令，依次复算完整对比表、三套对比原型、Case 2 和 min_disc 各版本。
 
 ```bash
+python tools/week6/baseline_comparison.py --all
 python tools/week6/baseline_comparison.py
 python tools/week6/baseline_comparison.py --case2
 python tools/week6/baseline_comparison.py --min-disc

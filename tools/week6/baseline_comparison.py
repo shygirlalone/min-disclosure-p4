@@ -13,6 +13,7 @@ from measure_latency import SAMPLES, WARMUP
 WEEK6 = Path(__file__).resolve().parent
 WEEK5_ARTIFACTS = WEEK6.parent / "week5"
 BASELINES = ("PLUS", "Sidekick", "Mazu")
+MIN_DISC = ("min_disc_before", "min_disc_after", "min_disc_slots")
 
 
 def latency_samples():
@@ -42,7 +43,7 @@ def latency_samples():
 
 
 def mau_resources(method):
-    if method in ("min_disc_before", "min_disc_after"):
+    if method in MIN_DISC:
         report = WEEK6 / "latency_results" / f"{method}_mau.txt"
     else:
         report = WEEK5_ARTIFACTS / f"{method.lower()}_results/mau.resources.log"
@@ -84,13 +85,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--case2", action="store_true", help="use the shared pipeline reference")
-    mode.add_argument("--min-disc", action="store_true", help="compare original and packed min_disc")
+    mode.add_argument("--min-disc", action="store_true", help="compare min_disc builds")
+    mode.add_argument("--all", action="store_true", help="compare all independent builds")
     args = parser.parse_args()
     reference = latency_samples() if args.case2 else None
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("baseline", "samples", "max_ns", "min_ns", "mean_ns", "median_ns",
                      "stage", "sram", "vliw", "gateway", "hashbit", "alu", "tcam", "tx_pps"))
-    methods = ("min_disc_before", "min_disc_after") if args.min_disc else BASELINES
+    methods = MIN_DISC if args.min_disc else BASELINES
+    if args.all:
+        methods = BASELINES + MIN_DISC
     for name in methods:
         values, rate = (reference[name], "") if args.case2 else prototype_samples(name)
         writer.writerow((name, len(values), max(values), min(values), statistics.mean(values),
