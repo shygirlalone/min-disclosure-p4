@@ -1,0 +1,16 @@
+Scanning dependencies of target bf-p4c
+Scanning dependencies of target driver
+[  0%] Built target bf-p4c
+[  0%] Built target driver
+Scanning dependencies of target eq_cms_sidekick-tofino
+[100%] Generating eq_cms_sidekick/tofino/bf-rt.json
+warning: Parser state min_parse_depth_accept_loop will be unrolled up to 3 times due to @pragma max_loop_depth.
+warning: Parser state min_parse_depth_accept_loop will be unrolled up to 3 times due to @pragma max_loop_depth.
+warning: ingress::$tmp2 is read in ingress deparser, but it is totally or partially uninitialized
+
+Number of ERRORs: 0
+Number of WARNINGs: 3
+
+[100%] Built target eq_cms_sidekick-tofino
+Scanning dependencies of target eq_cms_sidekick
+[100%] Built target eq_cms_sidekick

@@ -42,3 +42,9 @@ python -B mazu/verify.py
 [代码及复算说明](case2/README.md) · [真机报告](case2/HARDWARE.md) · [实测汇总](case2_results/hardware_summary.csv) · [逐轮数据](case2_results/hardware_trials.csv) · [原始记录](case2_results/hardware.gz)
 
 4 种场景 × 5 种处理方式 × 10 个配对种子，共 200 轮、80,000 个正式数据包。包含 min_disc、PLUS、Sidekick、Mazu 和 FIFO。使用共用 P4 流水线及实验适配策略。sim_ 开头的文件仅供离线仿真对照。
+
+## 等动作对比与完整观测版优化实验 · 2026-12-20
+
+[三组结果](equal_v1_compiled/RESULTS.md) · [16 个编译目标](equal_v1_compiled/targets.txt) · [P4 源码](equal_v1_compiled/p4/) · [运行编号与指标](equal_v1_compiled/audit.csv) · [复核说明](equal_v1_compiled/README.md)
+
+Tofino-1，SDE 9.10.0。双 CM Sketch、优先级调度各含四种实现和一个公共基线，另有六个 min_disc 观测版对照。这里记录独立编译的硬件资源和 MAU 处理周期，未加载或打流。任务版、完整观测版和 Week6 的后续工作应分开解读。

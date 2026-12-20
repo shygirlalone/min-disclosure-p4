@@ -1,0 +1,17 @@
+﻿target,run_id,baseline,srams,tcams,map_rams,logical_tables,action_bus_bytes,exact_crossbar_bytes,ternary_crossbar_bytes,ingress_stages,ingress_cycles,egress_stages,egress_cycles,cycles_sum,delta_srams,delta_tcams,delta_map_rams,delta_logical_tables,delta_action_bus_bytes,delta_exact_crossbar_bytes,delta_ternary_crossbar_bytes,delta_ingress_stages,delta_ingress_cycles,delta_egress_stages,delta_egress_cycles,delta_cycles_sum
+eq_cms_min_disc,9985a95ad1b84e59,eq_cms_common,23,0,10,18,28,49,0,6,131,4,174,305,6,0,2,3,10,16,0,1,25,0,0,25
+eq_cms_plus,d2b7e917b3d941f8,eq_cms_common,31,0,18,25,19,74,0,5,154,4,174,328,14,0,10,10,1,41,0,0,48,0,0,48
+eq_cms_sidekick,af8a62fb5e4d4483,eq_cms_common,30,0,16,22,44,62,0,6,177,4,174,351,13,0,8,7,26,29,0,1,71,0,0,71
+eq_cms_mazu,022bb4a5234a47d1,eq_cms_common,31,0,18,22,32,75,0,9,205,4,174,379,14,0,10,7,14,42,0,4,99,0,0,99
+eq_cms_common,cef3c5b0a73f4392,eq_cms_common,17,0,8,15,18,33,0,5,106,4,174,280,0,0,0,0,0,0,0,0,0,0,0,0
+eq_queue_min_disc,11ae306837b04689,eq_queue_common,13,0,4,12,14,41,0,3,82,4,174,256,7,0,2,3,14,17,0,1,25,0,0,25
+eq_queue_plus,04cd7fedad904bbb,eq_queue_common,20,0,12,19,1,65,0,3,104,4,174,278,14,0,10,10,1,41,0,1,47,0,0,47
+eq_queue_sidekick,1b55461dcbd84ab4,eq_queue_common,20,0,10,16,30,51,0,3,104,4,174,278,14,0,8,7,30,27,0,1,47,0,0,47
+eq_queue_mazu,f7d4bd9052dd44f1,eq_queue_common,21,0,12,16,18,61,0,4,127,4,174,301,15,0,10,7,18,37,0,2,70,0,0,70
+eq_queue_common,bb57d06428ff4f95,eq_queue_common,6,0,2,9,0,24,0,2,57,4,174,231,0,0,0,0,0,0,0,0,0,0,0,0
+md_original,9aa2bec0f1d24e45,md_original,75,12,32,85,94,154,34,9,193,12,288,481,0,0,0,0,0,0,0,0,0,0,0,0
+md_expiry,200e3c413e9f4862,md_original,73,10,32,87,94,159,26,9,193,12,288,481,-2,-2,0,2,0,5,-8,0,0,0,0,0
+md_delta,9419fe903be44310,md_original,75,10,32,85,94,154,30,9,193,12,288,481,0,-2,0,0,0,0,-4,0,0,0,0,0
+md_bits,ffe2ebe4b0a44b87,md_original,73,8,32,87,94,159,22,9,193,12,288,481,-2,-4,0,2,0,5,-12,0,0,0,0,0
+md_packed,d5163829645b4780,md_original,73,11,30,83,89,147,34,10,196,12,288,484,-2,-1,-2,-2,-5,-7,0,1,3,0,0,3
+md_combined,1ad1199a384c4819,md_original,71,8,30,85,89,152,22,10,214,12,288,502,-4,-4,-2,0,-5,-2,-12,1,21,0,0,21

@@ -1,0 +1,34 @@
+Table allocation done 1 time(s), state = INITIAL
+Number of stages in table allocation: 4
+  Number of stages for ingress table allocation: 3
+  Number of stages for egress table allocation: 4
+Critical path length through the table dependency graph: 4
+Number of tables allocated: 19
++-------+------------------------+
+|Stage  |Table Name              |
++-------+------------------------+
+|0      |tbl_eq_queue_plus180    |
+|0      |tbl_eq_queue_plus120    |
+|0      |cond-11                 |
+|0      |cond-12                 |
+|0      |cond-12                 |
+|0      |MyIngress.flows         |
+|0      |cond-14                 |
+|0      |cond-15                 |
+|0      |cond-16                 |
+|0      |cond-17                 |
+|1      |tbl_eq_queue_plus181    |
+|1      |tbl_eq_queue_plus134    |
+|1      |tbl_eq_queue_plus143    |
+|1      |tbl_eq_queue_plus139    |
+|1      |tbl_eq_queue_plus141    |
+|2      |tbl_eq_queue_plus182    |
+|2      |tbl_eq_queue_plus141_0  |
+|2      |tbl_eq_queue_plus139_0  |
+|3      |tbl_eq_queue_plus183    |
+|0      |cond-13                 |
+|1      |cond-18                 |
+|1      |cond-19                 |
+|0      |cond-20                 |
++-------+------------------------+
+

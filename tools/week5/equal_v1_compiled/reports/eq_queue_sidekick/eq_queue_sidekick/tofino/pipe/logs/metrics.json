@@ -1,0 +1,112 @@
+{
+    "program_name": "eq_queue_sidekick.p4", 
+    "build_date": "Sun Dec 20 11:39:39 2026", 
+    "run_id": "1b55461dcbd84ab4", 
+    "compiler_version": "9.10.0", 
+    "schema_version": "1.1.0", 
+    "target": "tofino", 
+    "compilation_time": "70.99521470069885", 
+    "phv": {
+        "normal": [
+            {
+                "bit_width": 8, 
+                "containers_occupied": 11, 
+                "bits_occupied": 68, 
+                "bits_overlaid": 35
+            }, 
+            {
+                "bit_width": 16, 
+                "containers_occupied": 12, 
+                "bits_occupied": 165, 
+                "bits_overlaid": 16
+            }, 
+            {
+                "bit_width": 32, 
+                "containers_occupied": 16, 
+                "bits_occupied": 485, 
+                "bits_overlaid": 0
+            }
+        ], 
+        "tagalong": [
+            {
+                "bit_width": 8, 
+                "containers_occupied": 10, 
+                "bits_occupied": 80, 
+                "bits_overlaid": 48
+            }, 
+            {
+                "bit_width": 16, 
+                "containers_occupied": 24, 
+                "bits_occupied": 384, 
+                "bits_overlaid": 80
+            }, 
+            {
+                "bit_width": 32, 
+                "containers_occupied": 14, 
+                "bits_occupied": 448, 
+                "bits_overlaid": 288
+            }
+        ]
+    }, 
+    "parser": {
+        "ingress": {
+            "tcam_rows": 13
+        }, 
+        "egress": {
+            "tcam_rows": 14
+        }
+    }, 
+    "mau": {
+        "srams": 20, 
+        "tcams": 0, 
+        "map_rams": 10, 
+        "logical_tables": 16, 
+        "action_bus_bytes": 30, 
+        "exact_crossbar_bytes": 51, 
+        "ternary_crossbar_bytes": 0, 
+        "latency": [
+            {
+                "gress": "ingress", 
+                "cycles": 104
+            }, 
+            {
+                "gress": "egress", 
+                "cycles": 174
+            }
+        ], 
+        "power": [
+            {
+                "gress": "ingress", 
+                "estimate": "2.16008273527"
+            }, 
+            {
+                "gress": "egress", 
+                "estimate": "0.28899342648"
+            }
+        ]
+    }, 
+    "deparser": {
+        "ingress": {
+            "pov_bits": 5, 
+            "fde_entries": 26
+        }, 
+        "egress": {
+            "pov_bits": 5, 
+            "fde_entries": 29
+        }
+    }, 
+    "clots": {
+        "ingress": {
+            "all_allocated_bits": 0, 
+            "allocated_bits": 0, 
+            "unallocated_bits": 0, 
+            "redundant_phv_bits": 0
+        }, 
+        "egress": {
+            "all_allocated_bits": 0, 
+            "allocated_bits": 0, 
+            "unallocated_bits": 0, 
+            "redundant_phv_bits": 0
+        }
+    }
+}

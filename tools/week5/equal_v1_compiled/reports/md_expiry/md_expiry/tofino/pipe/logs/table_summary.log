@@ -1,0 +1,116 @@
+Table allocation done 1 time(s), state = INITIAL
+Number of stages in table allocation: 12
+  Number of stages for ingress table allocation: 9
+  Number of stages for egress table allocation: 12
+Critical path length through the table dependency graph: 12
+Number of tables allocated: 87
++-------+------------------------------+
+|Stage  |Table Name                    |
++-------+------------------------------+
+|0      |tbl_md_expiry857              |
+|0      |MyEgress.flow_key             |
+|0      |MyEgress.quantize_load        |
+|0      |tbl_md_expiry352              |
+|0      |MyIngress.ing_label_type      |
+|0      |MyIngress.flow_key_ing        |
+|0      |MyEgress.label_type           |
+|0      |MyIngress.slot_map_ing_lbl    |
+|0      |MyEgress.slot_map_lbl         |
+|0      |tbl_md_expiry1003             |
+|1      |tbl_md_expiry880              |
+|1      |MyEgress.quantize_queue       |
+|1      |tbl_md_expiry873              |
+|1      |cond-27                       |
+|1      |MyIngress.ing_label_func      |
+|1      |MyIngress.ing_label_act       |
+|1      |tbl_ing_exp_ok                |
+|1      |tbl_ing_exp_never             |
+|1      |cond-45                       |
+|1      |MyEgress.label_func           |
+|1      |tbl_exp_ok                    |
+|1      |tbl_exp_never                 |
+|2      |tbl_md_expiry922              |
+|2      |tbl_md_expiry896              |
+|2      |cond-31                       |
+|2      |tbl_md_expiry394              |
+|2      |cond-49                       |
+|2      |tbl_md_expiry1031_0           |
+|2      |tbl_md_expiry1043             |
+|2      |tbl_md_expiry1039             |
+|2      |tbl_md_expiry404              |
+|2      |tbl_md_expiry399              |
+|2      |tbl_md_expiry398              |
+|3      |MyEgress.verdict_map          |
+|3      |tbl_md_expiry444              |
+|3      |MyEgress.report_dst           |
+|3      |tbl_md_expiry428              |
+|3      |tbl_md_expiry449              |
+|3      |tbl_md_expiry910              |
+|3      |tbl_md_expiry1034             |
+|3      |tbl_md_expiry405              |
+|3      |tbl_md_expiry1044             |
+|3      |tbl_md_expiry409              |
+|3      |tbl_md_expiry408              |
+|3      |tbl_md_expiry1016             |
+|3      |tbl_md_expiry380              |
+|3      |tbl_md_expiry374              |
+|3      |tbl_md_expiry372              |
+|4      |tbl_md_expiry930_0            |
+|4      |tbl_md_expiry903              |
+|4      |tbl_md_expiry452              |
+|4      |tbl_md_expiry430              |
+|4      |tbl_md_expiry451              |
+|4      |tbl_md_expiry445              |
+|4      |tbl_md_expiry1035             |
+|4      |tbl_md_expiry411              |
+|4      |tbl_md_expiry410              |
+|4      |tbl_md_expiry1012             |
+|4      |tbl_md_expiry382              |
+|4      |tbl_md_expiry376              |
+|5      |tbl_md_expiry931              |
+|5      |tbl_md_expiry905              |
+|5      |MyIngress.ing_expired_decide  |
+|5      |tbl_md_expiry1040             |
+|5      |tbl_md_expiry1014             |
+|5      |cond-34                       |
+|5      |tbl_md_expiry438              |
+|5      |tbl_md_expiry440              |
+|6      |tbl_md_expiry935              |
+|6      |tbl_md_expiry913              |
+|6      |MyIngress.ing_exec_decide     |
+|7      |MyEgress.crossed_decide       |
+|7      |MyEgress.expired_decide       |
+|7      |cond-36                       |
+|7      |tbl_md_expiry461              |
+|8      |tbl_md_expiry942              |
+|8      |tbl_md_expiry461_0            |
+|8      |tbl_md_expiry465              |
+|9      |tbl_md_expiry947              |
+|9      |tbl_md_expiry988_0            |
+|9      |tbl_md_expiry988              |
+|9      |tbl_md_expiry961              |
+|10     |tbl_md_expiry955              |
+|10     |MyEgress.exec_decide          |
+|10     |tbl_md_expiry967              |
+|11     |cond-42                       |
+|11     |tbl_md_expiry973              |
+|0      |cond-26                       |
+|0      |cond-33                       |
+|5      |cond-35                       |
+|7      |cond-37                       |
+|8      |cond-38                       |
+|1      |cond-28                       |
+|1      |cond-29                       |
+|1      |cond-30                       |
+|2      |cond-32                       |
+|0      |cond-39                       |
+|0      |cond-44                       |
+|1      |cond-46                       |
+|1      |cond-47                       |
+|1      |cond-48                       |
+|2      |cond-50                       |
+|1      |cond-40                       |
+|10     |cond-41                       |
+|11     |cond-43                       |
++-------+------------------------------+
+
