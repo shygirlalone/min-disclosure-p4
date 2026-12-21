@@ -13,7 +13,7 @@ from measure_latency import SAMPLES, WARMUP
 WEEK6 = Path(__file__).resolve().parent
 WEEK5_ARTIFACTS = WEEK6.parent / "week5"
 BASELINES = ("PLUS", "Sidekick", "Mazu")
-MIN_DISC = ("min_disc_before", "min_disc_after", "min_disc_slots")
+MIN_DISC = ("min_disc_before", "min_disc_after", "min_disc_slots", "min_disc_short")
 
 
 def latency_samples():

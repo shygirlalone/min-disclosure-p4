@@ -20,16 +20,33 @@
 | min_disc 原版 | 1000 | 500.018 | 4813 | 1420 | 1478.522 | 1459 | 12 | 73 | 37 | 50 | 662 | 15（15 + 0） | 12 |
 | min_disc 合并寄存器 | 1000 | 500.007 | 2189 | 1446 | 1504.006 | 1485 | 12 | 71 | 37 | 47 | 606 | 14（14 + 0） | 11 |
 | min_disc 精简判决与槽位映射 | 1000 | 500.018 | 2330 | 1459 | 1509.645 | 1497 | 12 | 63 | 32 | 47 | 606 | 14（14 + 0） | 9 |
+| min_disc 缩短动作与上报路径 | 1000 | 500.001 | 1958 | 1408 | 1451.072 | 1446 | 11 | 63 | 28 | 43 | 622 | 14（14 + 0） | 10 |
 
-2026-12-20 复测最后一行，其余五行从 12 月 19 日的记录复算。三个 min_disc 版本均使用已登记的 IPv4/TCP 流和空动作缓存，三个对比原型使用各自的 IPv4/UDP 测试路径。各版本的协议和处理功能存在差异。单独精简判决表的中间构建只有编译报告，缺少同条件时延样本。
+前五行使用 12 月 19 日的实测记录。四个 min_disc 版本使用已登记的 IPv4/TCP 流和空动作缓存，三个对比原型使用各自的 IPv4/UDP 路径。单独精简判决表的中间构建只有编译报告。
 
-最新版将三项差值的高四位用于三态匹配，并直接使用已授权的流号 1–15 作为标签槽位。与合并寄存器版相比，SRAM 减少 8 块，VLIW 减少 5，TCAM 减少 2 块，Hash Dist Unit 从 9 增至 15。单轮中位时延增加 12 ns，平均增加 5.639 ns。正式测量时流 1 包序号从 0 增至 1100。[时延样本](latency_results/min_disc_slots.csv) · [默认版 MAU 资源](latency_results/min_disc_slots_mau.txt)
+缩短路径版在入口匹配后直接写队列或端口，出口直接比较上报版本。相对上一版，默认构建 Stage 从 12 降到 11，中位时延减少 51 ns，平均减少 58.573 ns。Hashbit 增加 16，TCAM 增加 1 块。表中采用此前默认构建的回环测量和编译报告。[时延样本](latency_results/min_disc_short.csv) · [默认版 MAU 资源](latency_results/min_disc_short_mau.txt)
+
+精简判决与槽位映射版将三项差值的高四位用于三态匹配，并直接使用已授权的流号 1–15 作为标签槽位。与合并寄存器版相比，SRAM 减少 8 块，VLIW 减少 5，TCAM 减少 2 块，Hash Dist Unit 从 9 增至 15。单轮中位时延增加 12 ns，平均增加 5.639 ns。正式测量时流 1 包序号从 0 增至 1100。[时延样本](latency_results/min_disc_slots.csv) · [默认版 MAU 资源](latency_results/min_disc_slots_mau.txt)
 
 三套原型分别发送并收到 1,100 帧，Q0 的硬件出队计数均从 0 增至 1,100，Q1–Q7 均为 0。PLUS 测 CAT 1 基本头路径，Sidekick 测流 1 的标识累加路径，Mazu 测流 1 的包长及入口时间记录路径。实测发包速率按正式样本的首尾硬件 TX 时间差计算。[PLUS 样本](latency_results/plus.csv) · [Sidekick 样本](latency_results/sidekick.csv) · [Mazu 样本](latency_results/mazu.csv)
 
 Stage 为 MAU 报告中有资源分配的物理 stage 编号数，PLUS 为 0–4，Sidekick 为 0–1，Mazu 为 0–3。其余列取各 stage 的分配总和。SRAM 和 TCAM 为 MAU 块数，VLIW 为指令槽数，Hashbit 为哈希输出位数，ALU 合计报告的 Meter ALU 和 Stats ALU。资源包括回环及观测逻辑。[PLUS 报告](../week5/plus_results/mau.resources.log) · [Sidekick 报告](../week5/sidekick_results/mau.resources.log) · [Mazu 报告](../week5/mazu_results/mau.resources.log)
 
-最新版单独开启 `MD_WEEK4_QUEUE_OBSERVE` 验收。流 1 下发优先级 3、更新为 1、撤销后三轮各 100 帧，硬件实际出队依次为 Q3、Q1、Q0。动作字依次为 768、256、0，撤销后入口和出口标签缓存同时清零。[最新版验收快照](latency_results/min_disc_slots_actions.json)
+精简判决与槽位映射版单独开启 `MD_WEEK4_QUEUE_OBSERVE` 验收。流 1 下发优先级 3、更新为 1、撤销后三轮各 100 帧，硬件实际出队依次为 Q3、Q1、Q0。动作字依次为 768、256、0，撤销后入口和出口标签缓存同时清零。[槽位映射版验收快照](latency_results/min_disc_slots_actions.json)
+
+## 缩短路径版真机验收
+
+2026-12-21，在同源 P4 上开启 `MD_WEEK4_QUEUE_OBSERVE`，按 flow 1 的硬件 `egress_qid` 统计每轮出队增量。R4 逐帧核对回包和上报头，500 帧全部收到。队列和负载阈值均为 16，路径阈值为 1。测试脚本直接下发合同允许的动作，控制面在撤销后将路径等级从 0 调到 15，单独验证状态变化上报。
+
+| 测试阶段 | 实际出队增量 | 入口动作字 | R4 收到的状态上报 |
+|---|---|---:|---|
+| 初始路径等级 0 | Q0 +100 | 0 | 第 1 帧，context 1，路径 0 |
+| 设置优先级 3 | Q3 +100 | 768 | 无 |
+| 更新为优先级 1 | Q1 +100 | 256 | 无 |
+| 撤销 | Q0 +100 | 0 | 无 |
+| 路径等级改为 15 | Q0 +100 | 0 | 第 401 帧，context 2，路径 15 |
+
+撤销后入口和出口标签缓存均为 0。两份报告的 flow_id 均为 1，队列和负载等级均为 0。稳定期间没有重复上报。[逐轮计数、缓存和原始报告头](latency_results/min_disc_short_actions.json)
 
 ## min_disc 动作寄存器合并前后
 

@@ -308,10 +308,10 @@ control MyIngress(inout headers hdr,
         }
     }
 
-    // ★ S1 只有 PORT_REDIRECT 有表项；S2 / S3 往这里加 PRIORITY_SET / MEASURE。
-    action ing_exec_none()     { meta.ing_do_exec = 1w0; meta.ing_exec_func = FUNC_NOOP; }
-    action ing_exec_redirect() { meta.ing_do_exec = 1w1; meta.ing_exec_func = FUNC_PORT_REDIRECT; }
-    action ing_exec_priority() { meta.ing_do_exec = 1w1; meta.ing_exec_func = FUNC_PRIORITY_SET; }
+    // 授权流、有效期和功能匹配后，直接写入流量管理器。
+    action ing_exec_none() { }
+    action ing_exec_redirect() { ig_tm_md.ucast_egress_port = (bit<9>)meta.ing_egress_port; }
+    action ing_exec_priority() { ig_tm_md.qid = (bit<5>)meta.ing_pri; }
     table ing_exec_decide {
         key = { meta.ing_valid     : exact;
                 meta.ing_flow_diff : exact;   // 0 = 缓存里就是这条流
@@ -423,15 +423,6 @@ control MyIngress(inout headers hdr,
 
             ing_exec_decide.apply();
 
-            if (meta.ing_do_exec == 1) {
-                if (meta.ing_exec_func == FUNC_PORT_REDIRECT) {
-                    ig_tm_md.ucast_egress_port = (bit<9>)meta.ing_egress_port;
-                }
-                // ★ Week2 S2（小邹加）：PRIORITY_SET -> 出队列 qid
-                if (meta.ing_exec_func == FUNC_PRIORITY_SET) {
-                    ig_tm_md.qid = (bit<5>)meta.ing_pri;
-                }
-            }
         }
         // 其余情况（ARP / LLDP / 非 TCP IPv4 / 解析失败）：纯转发。
     }
@@ -903,12 +894,6 @@ control MyEgress(inout headers hdr,
             //     时推进版本，所以没发出去的上报不会把这个版本吞掉。
             //   ★ 比较写成独立 if（两个 PHV 比较 + 1 位赋值），不写成三目。
             bit<32> old_rep = rep_wr_ra.execute(meta.slot);
-            meta.report_due = 1w0;
-            if (old_rep != meta.cur_ver) { meta.report_due = 1w1; }
-            // ★ 不要写成 meta.report_due & meta.can_report：bf-p4c 对这种
-            //   「非常量 & 表达式」当 if 条件会报
-            //   "condition too complex, one operand of & must be constant"。
-            //   改用下面两层嵌套 if（每层都是 PHV 位 == 常量）。
             // context_id 高半区（与低半区隔了 reg_rep_ver 的 RMW，必在不同 stage）
             hdr.ctx_report.context_id[31:16] = meta.cur_ver[31:16];
 
@@ -920,8 +905,8 @@ control MyEgress(inout headers hdr,
 
             // ---- 步骤 7: 上报（本包第一次承载该版本）----
             //   ★ 只剩下 valid + etherType：其余字段都已在前面的 stage 写好。
-            if (meta.report_due == 1) {
-                if (meta.can_report == 1) {
+            if (meta.can_report == 1) {
+                if (old_rep != meta.cur_ver) {
                     hdr.ctx_report.setValid();
                     // ★ v0.4（D28）：switch_id / port_id / diag_value / diag_metric /
                     //   crc16 / _pad 已从协议删除；剩下的常量放最后一批，
