@@ -66,7 +66,7 @@ def raw_timestamp(ancillary):
     return None
 
 
-def sample(sock, poll, packet):
+def sample(sock, poll, packet, match=None):
     sock.send(packet)
     tx_ns = rx_ns = None
     deadline = time.monotonic() + 0.2
@@ -81,7 +81,7 @@ def sample(sock, poll, packet):
                     tx_ns = raw_timestamp(ancillary)
             if events & select.POLLIN:
                 data, ancillary, _, address = sock.recvmsg(2048, 512)
-                if address[2] != PACKET_OUTGOING and data == packet:
+                if address[2] != PACKET_OUTGOING and (data == packet if match is None else match(data)):
                     rx_ns = raw_timestamp(ancillary)
     if rx_ns <= tx_ns:
         raise RuntimeError("non-positive hardware timestamp difference")

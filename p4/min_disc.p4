@@ -267,16 +267,6 @@ control MyIngress(inout headers hdr,
     action ing_exp_ok()    { meta.ing_expiry_ok = 1w1; meta.ing_exp_raw = hdr.action_label.expiry; }
     action ing_exp_never() { meta.ing_expiry_ok = 1w1; meta.ing_exp_raw = ING_NEVER_EXPIRY; }
     action ing_exp_bad()   { meta.ing_expiry_ok = 1w0; meta.ing_exp_raw = 16w0; }
-    table ing_label_expiry {
-        key = { hdr.action_label.expiry : range; }
-        actions = { ing_exp_ok; ing_exp_never; ing_exp_bad; }
-        size = 4;
-        default_action = ing_exp_bad;
-        const entries = {
-            (16w0 .. 16w0x7FFF)      : ing_exp_ok();
-            (16w0xFFFF .. 16w0xFFFF) : ing_exp_never();
-        }
-    }
 
     // ★ Week2 S3（小邹加）：action_id -> 常量字，写进 reg_ing_lbl 的 [11:4]。
     //   与 func_word 只做一次同宽或（32|32），符合 D26 的单运算约束。
@@ -297,16 +287,31 @@ control MyIngress(inout headers hdr,
     //   直接输出「是否过期」，省掉一张中间表（D26）。
     action ing_exp_yes() { meta.ing_expired = 1w1; }
     action ing_exp_no()  { meta.ing_expired = 1w0; }
-    table ing_expired_decide {
-        key = { meta.ing_valid : exact;
-                meta.ing_ddead : range; }
+    // 按最高置位分段，15 个互斥前缀覆盖 1..0x7FFF，差值为 0 时仍有效。
+    table ing_delta_prefix {
+        key = { meta.ing_valid : exact; meta.ing_ddead : ternary; }
         actions = { ing_exp_yes; ing_exp_no; }
-        size = 4;
-        default_action = ing_exp_no;
+        size = 16;
+        const default_action = ing_exp_no();
         const entries = {
-            (1w1, 16w1 .. 16w0x7FFF) : ing_exp_yes();   // 有效且已过 deadline
+            (1w1, 16w0x0001 &&& 16w0xffff) : ing_exp_yes();
+            (1w1, 16w0x0002 &&& 16w0xfffe) : ing_exp_yes();
+            (1w1, 16w0x0004 &&& 16w0xfffc) : ing_exp_yes();
+            (1w1, 16w0x0008 &&& 16w0xfff8) : ing_exp_yes();
+            (1w1, 16w0x0010 &&& 16w0xfff0) : ing_exp_yes();
+            (1w1, 16w0x0020 &&& 16w0xffe0) : ing_exp_yes();
+            (1w1, 16w0x0040 &&& 16w0xffc0) : ing_exp_yes();
+            (1w1, 16w0x0080 &&& 16w0xff80) : ing_exp_yes();
+            (1w1, 16w0x0100 &&& 16w0xff00) : ing_exp_yes();
+            (1w1, 16w0x0200 &&& 16w0xfe00) : ing_exp_yes();
+            (1w1, 16w0x0400 &&& 16w0xfc00) : ing_exp_yes();
+            (1w1, 16w0x0800 &&& 16w0xf800) : ing_exp_yes();
+            (1w1, 16w0x1000 &&& 16w0xf000) : ing_exp_yes();
+            (1w1, 16w0x2000 &&& 16w0xe000) : ing_exp_yes();
+            (1w1, 16w0x4000 &&& 16w0xc000) : ing_exp_yes();
         }
     }
+
 
     // 授权流、有效期和功能匹配后，直接写入流量管理器。
     action ing_exec_none() { }
@@ -358,7 +363,9 @@ control MyIngress(inout headers hdr,
                 } else {
                     ing_label_func.apply();     // func_ok + func_word（常量含 valid）
                     ing_label_act.apply();      // action_id -> 常量字（选 sketch）
-                    ing_label_expiry.apply();   // expiry_ok + 归一化 expiry
+                    if (hdr.action_label.expiry[15:15] == 0) { ing_exp_ok(); }
+                    else if (hdr.action_label.expiry == 16w0xffff) { ing_exp_never(); }
+                    else { ing_exp_bad(); }   // expiry_ok + 归一化 expiry
 
                     if (meta.ing_func_ok == 1) {
                         if (meta.ing_expiry_ok == 1) {
@@ -419,7 +426,7 @@ control MyIngress(inout headers hdr,
             meta.ing_pri = action_word[15:8];
 
             meta.ing_ddead = (bit<16>)(meta.now_tick - meta.ing_deadline_raw);
-            ing_expired_decide.apply();   // valid + 有符号差值 → 是否过期
+            ing_delta_prefix.apply();   // valid + 有符号差值 → 是否过期
 
             ing_exec_decide.apply();
 
@@ -675,7 +682,7 @@ control MyEgress(inout headers hdr,
     //     flow_id 比较），因此「非通配」校验可以省掉一张表。
     //   两张表合计省下约 2 级 stage，这是让 ingress Week2 逻辑放得下所必需的。
 
-    // ⑤b expiry 合法性 + 归一化，一张 range 表搞定。
+    // ⑤b expiry 合法性由最高位和特殊值判断。
     //   ★ 2026-10-17 简化：expiry 是相对偏移，`now − (now + expiry)` 恒等于
     //     `−expiry`，原先的 ddl 减法与 range 表是纯冗余。只有最高位为 1 的
     //     （有符号为负的）畸形值需要拒收。
@@ -685,16 +692,6 @@ control MyEgress(inout headers hdr,
     action exp_ok()    { meta.expiry_ok = 1w1; meta.exp_raw = hdr.action_label.expiry; }
     action exp_never() { meta.expiry_ok = 1w1; meta.exp_raw = 16w0x7FFF; }
     action exp_bad()   { meta.expiry_ok = 1w0; meta.exp_raw = 16w0; }
-    table label_expiry {
-        key = { hdr.action_label.expiry : range; }
-        actions = { exp_ok; exp_never; exp_bad; }
-        size = 4;
-        default_action = exp_bad;
-        const entries = {
-            (16w0 .. 16w0x7FFF)      : exp_ok();      // 正常相对偏移
-            (16w0xFFFF .. 16w0xFFFF) : exp_never();   // 永不过期
-        }
-    }
 
     // ★ S1 起不再用 label_precheck 表合并 flag：apply() 里用嵌套
     //   `if (flag == 1)` 表达合取，省一张表（D26）。
@@ -757,16 +754,31 @@ control MyEgress(inout headers hdr,
     //   顺带把 _rsv1 的常量写进本表动作（省一个纯写头 stage）。
     action exp_yes() { meta.expired = 1w1; hdr.ctx_report._rsv1 = 16w0; }
     action exp_no()  { meta.expired = 1w0; hdr.ctx_report._rsv1 = 16w0; }
-    table expired_decide {
-        key = { meta.ddead : range;
-                meta.label_valid : exact; }
+    // 按最高置位分段，15 个互斥前缀覆盖 1..0x7FFF，差值为 0 时仍有效。
+    table delta_prefix {
+        key = { meta.label_valid : exact; meta.ddead : ternary; }
         actions = { exp_yes; exp_no; }
-        size = 4;
-        default_action = exp_no;
+        size = 16;
+        const default_action = exp_no();
         const entries = {
-            (16w1 .. 16w0x7FFF, 1w1) : exp_yes();   // 标签有效且已过 deadline
+            (1w1, 16w0x0001 &&& 16w0xffff) : exp_yes();
+            (1w1, 16w0x0002 &&& 16w0xfffe) : exp_yes();
+            (1w1, 16w0x0004 &&& 16w0xfffc) : exp_yes();
+            (1w1, 16w0x0008 &&& 16w0xfff8) : exp_yes();
+            (1w1, 16w0x0010 &&& 16w0xfff0) : exp_yes();
+            (1w1, 16w0x0020 &&& 16w0xffe0) : exp_yes();
+            (1w1, 16w0x0040 &&& 16w0xffc0) : exp_yes();
+            (1w1, 16w0x0080 &&& 16w0xff80) : exp_yes();
+            (1w1, 16w0x0100 &&& 16w0xff00) : exp_yes();
+            (1w1, 16w0x0200 &&& 16w0xfe00) : exp_yes();
+            (1w1, 16w0x0400 &&& 16w0xfc00) : exp_yes();
+            (1w1, 16w0x0800 &&& 16w0xf800) : exp_yes();
+            (1w1, 16w0x1000 &&& 16w0xf000) : exp_yes();
+            (1w1, 16w0x2000 &&& 16w0xe000) : exp_yes();
+            (1w1, 16w0x4000 &&& 16w0xc000) : exp_yes();
         }
     }
+
 
     // ===================== 数据面：执行判定 =====================
     // 执行条件：标签有效 + 版本未失效 + 未过期 + flow 完全一致 + 功能命中。
@@ -859,7 +871,7 @@ control MyEgress(inout headers hdr,
             //   有符号差值 ddead > 0 表示已过 deadline。
             //   ★ D28：deadline 判定与「标签有效」合并成一张 expired_decide。
             meta.ddead = (bit<16>)(meta.now_tick - meta.label_deadline_raw);
-            expired_decide.apply();
+            delta_prefix.apply();
 
             // ---- 步骤 3b: 本次判决（三条减法 + 一张三态匹配表，见 verdict_map）----
             meta.dq = meta.ctx_queue - meta.th_queue;
@@ -955,7 +967,9 @@ control MyEgress(inout headers hdr,
                     // ③ 白名单 + ⑤ expiry：两个 flag 用嵌套 if 表达合取。
                     //   （priority / 通配 flow / precheck 表已在 S1 删除，见 D26）
                     label_func.apply();     // func_ok + func_word
-                    label_expiry.apply();   // expiry_ok + 归一化后的 exp_raw
+                    if (hdr.action_label.expiry[15:15] == 0) { exp_ok(); }
+                    else if (hdr.action_label.expiry == 16w0xffff) { exp_never(); }
+                    else { exp_bad(); }   // expiry_ok + 归一化后的 exp_raw
 
                     if (meta.func_ok == 1) {
                         if (meta.expiry_ok == 1) {
