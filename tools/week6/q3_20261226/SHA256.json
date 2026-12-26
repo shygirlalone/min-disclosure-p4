@@ -1,0 +1,10 @@
+{
+  "Q3_retest.xlsx": "302ac8a262657855568dfe82e23757fe15f55a9527a094da355ec10b4d44850e",
+  "raw/eq_queue_mazu.csv": "8a6f743db1f201ea4b06881c587195de7d05ec31eca04a0514dd6fc82c7e9281",
+  "raw/eq_queue_min_disc.csv": "1cf5a428dfae2dc3c38d850e67490ae4cf16991d77efaa6d5b6404a9a4902a6e",
+  "raw/eq_queue_plus.csv": "503b683cef04067b792de9dd2caf3484c955a6c53a8e57819ef0eb4546da46ad",
+  "raw/eq_queue_sidekick.csv": "638afe1a4147bddbd5525ac91dc66649ebcfded85bcea6dbadfa7c1b752a17a1",
+  "README.md": "99d7020b6e28a3dee7090860fd4ea39c0f893bc057022ecc7095b91d9658e8ca",
+  "summary.csv": "34da2be035d9af4454e1516f2ffdb6de04c402e8783e2b9682438cfa9d7ed5a3",
+  "verify.py": "6a3b19cc00f0e391fe60661c4f3e22da0294df7724341cc03fca2bb983356fed"
+}

@@ -1,0 +1,5 @@
+method,chip_max_ns,chip_min_ns,chip_mean_ns,chip_median_ns,stage,sram,vliw,gateway,hashbit,alu,tcam,nic_max_ns,nic_min_ns,nic_mean_ns,nic_median_ns,pps
+min_disc,416,403,409.338,408,4,13,7,8,141,2,0,2252,1267,1334.959,1306,500.011
+plus,448,438,440.911,440,4,20,6,15,77,6,0,8384,1306,1375.761,1344,500.02
+sidekick,431,419,424.9,424,4,20,9,11,223,5,0,2009,1292,1349.455,1331,500.002
+mazu,451,439,444.637,443,4,21,7,12,189,6,0,2201,1305,1367.883,1344,500.01
