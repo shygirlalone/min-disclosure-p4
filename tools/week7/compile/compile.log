@@ -1,0 +1,34 @@
+Scanning dependencies of target driver
+Scanning dependencies of target bf-p4c
+[  0%] Built target driver
+[  0%] Built target bf-p4c
+Scanning dependencies of target min_disc_week7-tofino
+[100%] Generating min_disc_week7/tofino/bf-rt.json
+/home/tooyum/week7_compile.CoH511lf/min_disc.p4(781): [--Wwarn=unused] warning: Table crossed_decide is not used; removing
+    table crossed_decide {
+          ^^^^^^^^^^^^^^
+/home/tooyum/week7_compile.CoH511lf/include/parsers.p4(39): [--Wwarn=uninitialized_out_param] warning: out parameter 'meta' may be uninitialized when 'MyIngressParser' terminates
+                       out metadata meta,
+                                    ^^^^
+/home/tooyum/week7_compile.CoH511lf/include/parsers.p4(37)
+parser MyIngressParser(packet_in packet,
+       ^^^^^^^^^^^^^^^
+/home/tooyum/week7_compile.CoH511lf/include/parsers.p4(111): [--Wwarn=uninitialized_out_param] warning: out parameter 'meta' may be uninitialized when 'MyEgressParser' terminates
+        out metadata meta,
+                     ^^^^
+/home/tooyum/week7_compile.CoH511lf/include/parsers.p4(108)
+parser MyEgressParser(
+       ^^^^^^^^^^^^^^
+warning: Parser state min_parse_depth_accept_loop will be unrolled up to 3 times due to @pragma max_loop_depth.
+warning: Parser state min_parse_depth_accept_loop will be unrolled up to 3 times due to @pragma max_loop_depth.
+warning: ingress::$tmp2 is read in ingress deparser, but it is totally or partially uninitialized
+[--Wwarn=substitution] warning: MyEgress.verdict_map: Table key name not supported. Replacing "meta.dq[7:4]" with "meta.dq".
+[--Wwarn=substitution] warning: MyEgress.verdict_map: Table key name not supported. Replacing "meta.dl[7:4]" with "meta.dl".
+[--Wwarn=substitution] warning: MyEgress.verdict_map: Table key name not supported. Replacing "meta.dp[7:4]" with "meta.dp".
+
+Number of ERRORs: 0
+Number of WARNINGs: 9
+
+[100%] Built target min_disc_week7-tofino
+Scanning dependencies of target min_disc_week7
+[100%] Built target min_disc_week7

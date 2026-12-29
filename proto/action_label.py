@@ -58,6 +58,7 @@ class ActionLabel:
     egress_port: int = 0
     sequence: int = 0
     expiry: int = 0
+    validity_id: int = 0
 
     # ---- flags 便捷访问 ----
 
@@ -133,7 +134,7 @@ class ActionLabel:
         w.u(self.action_id, 8, "action_id")
         w.u(self.priority, 8, "priority")
         w.u(self.egress_port, 8, "egress_port")
-        w.u(0, 16, "_rsv0")
+        w.u(self.validity_id, 16, "validity_id")
         w.u(self.sequence, 32, "sequence")
         w.u(self.expiry, 16, "expiry")
         body = w.to_bytes()
@@ -144,7 +145,7 @@ class ActionLabel:
 
     @classmethod
     def decode(
-        cls, data: bytes, verify_crc: bool = True, strict: bool = True
+        cls, data: bytes, verify_crc: bool = True, strict: bool = True, *, ranges=False
     ) -> "ActionLabel":
         """从 24 字节解码。
 
@@ -177,7 +178,7 @@ class ActionLabel:
         r.require_end("action_label_t")
 
         if strict:
-            if rsv0:
+            if rsv0 and (not ranges or rsv0 >> 14 != 1 or not ((rsv0 >> 9 & 31) <= (rsv0 >> 4 & 31) <= 30)):
                 raise ProtoError(f"保留字段必须为 0，实际 _rsv0={rsv0}")
             if flags >> (AL_FLAG_PARAM_VALID + 1):
                 raise ProtoError(
@@ -204,6 +205,7 @@ class ActionLabel:
             egress_port=egress_port,
             sequence=sequence,
             expiry=expiry,
+            validity_id=rsv0,
         )
 
     # ---- 工具 ----
@@ -223,6 +225,7 @@ class ActionLabel:
             "egress_port": self.egress_port,
             "sequence": self.sequence,
             "expiry": self.expiry,
+            **({"validity_id": self.validity_id} if self.validity_id else {}),
         }
 
     def validate_ctx_range(self) -> None:

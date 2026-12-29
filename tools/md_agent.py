@@ -49,11 +49,11 @@ def decode_report(data: bytes) -> dict:
 def encode_label(flow_id: int, function_id: int, context_id: int,
                  action_id: int = 0, priority: int = 0,
                  egress_port: int = 0, expiry: int = 0,
-                 sequence: int = 0, msg_type: int = MSG_ACTION_LABEL) -> bytes:
+                 sequence: int = 0, msg_type: int = MSG_ACTION_LABEL, validity_id=0) -> bytes:
     return ActionLabel(
         flow_id=flow_id, function_id=function_id, context_id=context_id,
         action_id=action_id, priority=priority, egress_port=egress_port,
-        expiry=expiry, sequence=sequence, msg_type=msg_type,
+        expiry=expiry, sequence=sequence, msg_type=msg_type, validity_id=validity_id,
     ).encode(compute_crc=False)
 
 
@@ -131,12 +131,24 @@ def main() -> int:
     ap.add_argument("--contract", help="收到的 Week3 授权 JSON")
     ap.add_argument("--demand", help="Week4 每流私有需求 JSON，运行中可更新")
     ap.add_argument("--events", help="追加接收和动作事件到本地 JSONL")
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--selective", action="store_true")
+    modes.add_argument("--full-state", action="store_true",
+                       help="network-side controller reading the full private JSON snapshot")
+    modes.add_argument("--periodic-ms", type=float, default=0)
+    ap.add_argument("--poll-ms", type=float, default=10)
     args = ap.parse_args()
+    if args.periodic_ms and not (args.demand and 0 < args.periodic_ms < args.expiry_ms <= 2000):
+        ap.error("--periodic-ms requires --demand and 0 < period < expiry-ms <= 2000")
+    if (args.selective or args.full_state) and not (args.demand and 0 < args.poll_ms < args.expiry_ms <= 2000):
+        ap.error("--selective requires --demand and 0 < poll-ms < expiry-ms <= 2000")
     if args.demand and (args.mode != "priority" or not args.contract):
         ap.error("--demand requires --mode priority and --contract")
     try:
         grant = md_contract.load(args.contract) if args.contract else None
-        demands = md_policy.load(args.demand) if args.demand else {}
+        demands = (md_policy.parse_snapshot(Path(args.demand).read_bytes(), allow_finished=True)
+                   if args.selective or args.full_state or args.periodic_ms
+                   else md_policy.load(args.demand) if args.demand else {})
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
 
@@ -160,6 +172,10 @@ def main() -> int:
 
 def run(sock, source_mac, grant, demands, args, events=None):
     limits = make_limits(grant)
+    full = getattr(args,"full_state",False)
+    selective = getattr(args,"selective",False) or full
+    period = getattr(args,"periodic_ms",0)/1000
+    active, sequence = {}, {}
 
     def record(kind, report, **extra):
         if events is not None:
@@ -180,8 +196,23 @@ def run(sock, source_mac, grant, demands, args, events=None):
             record("blocked", report, trigger=trigger, action=action)
             return 0
 
+        code = 0
+        if selective and not full and flow in demands:
+            cached = active.get(flow)
+            if cached and cached[3] == demands[flow] and md_policy.covers(cached[1],report):
+                code = cached[1]
+            else:
+                code = md_policy.validity(report, demands[flow])
+        now = time.monotonic() if selective else 0
+        if selective and flow in active:
+            previous, validity, renew_at, _ = active[flow]
+            if (now < renew_at and previous == action and code == validity
+                    and (md_policy.covers(code, report) or (not code and trigger=="demand"))):
+                if trigger == "network":
+                    record("reused",report,validity_id=code)
+                return 0
         block = limits_block(limits)
-        if block is not None:
+        if block is not None and not (selective or period):
             record("blocked", report, trigger=trigger, action=action, reason=block)
             if args.verbose:
                 print("[agent] limit hit ({}), flow={}".format(block, flow), flush=True)
@@ -190,10 +221,19 @@ def run(sock, source_mac, grant, demands, args, events=None):
         clear_only = args.demand and (fn == FUNC_NOOP or list(action) not in allowed)
         eth = addresses[6:12] + (source_mac if grant is not None else addresses[:6])
         eth += struct.pack("!H", TYPE_ACTION_LABEL)
-        if clear_only or not args.no_revoke:
+        if selective or period:
+            if block:
+                record("blocked", report, reason=block)
+                clear_only = True
+            if clear_only and flow not in active and trigger == "demand":
+                return 0
+            sequence[flow] = sequence.get(flow,0)+1
+        if clear_only or (not selective and not period and not args.no_revoke):
             revoke = encode_label(flow_id=report["flow_id"], function_id=FUNC_NOOP,
-                                  context_id=report["context_id"], msg_type=MSG_LABEL_REVOKE)
+                                  context_id=report["context_id"], msg_type=MSG_LABEL_REVOKE,
+                                  sequence=sequence.get(flow,0))
             sock.send(eth + revoke)
+            active.pop(flow,None)
         if clear_only:
             record("revoked", report, trigger=trigger, action=action)
             return 0
@@ -201,9 +241,12 @@ def run(sock, source_mac, grant, demands, args, events=None):
         label = encode_label(
             flow_id=report["flow_id"], function_id=fn, context_id=report["context_id"],
             action_id=act, priority=pri, egress_port=port, expiry=expiry,
-            sequence=report["pkt_seq"],
+            sequence=sequence.get(flow,report["pkt_seq"]), validity_id=code,
         )
         sock.send(eth + label)
+        if selective:
+            active[flow] = (action,code,now+(args.expiry_ms-args.poll_ms)/1000,dict(demands[flow]))
+            record("range_sent", report, validity_id=code, sequence=sequence[flow])
         limits_consume(limits)
         record("label_sent", report, trigger=trigger, action=action)
         if args.verbose:
@@ -221,16 +264,21 @@ def run(sock, source_mac, grant, demands, args, events=None):
             return 0
         if args.demand:
             if time.monotonic() >= next_poll:
-                next_poll = time.monotonic() + 0.25
+                now = time.monotonic()
+                if period:
+                    next_poll += (int((now-next_poll)/period)+1)*period
+                else:
+                    next_poll = now + (args.poll_ms/1000 if selective else 0.25)
                 try:
-                    updated = md_policy.load(args.demand)
+                    updated = (md_policy.parse_snapshot(Path(args.demand).read_bytes(), allow_finished=True)
+                               if selective or period else md_policy.load(args.demand))
                 except (OSError, ValueError) as exc:
                     print("[agent] demand unchanged:", exc, file=sys.stderr)
                 else:
                     previous, demands = demands, updated
                     for flow, (report, addresses) in reports.items():
-                        if previous.get(flow) != demands.get(flow):
-                            n_labels += send_action(report, addresses, "demand")
+                        if period or selective or previous.get(flow) != demands.get(flow):
+                            n_labels += send_action(report, addresses, "timer" if period else "demand")
                             if args.max_labels and n_labels >= args.max_labels:
                                 return 0
             if not select.select([sock], [], [], max(0, next_poll - time.monotonic()))[0]:
@@ -248,8 +296,13 @@ def run(sock, source_mac, grant, demands, args, events=None):
         if report["flow_id"] == FLOW_ID_WILDCARD:
             continue
         if args.demand and str(report["flow_id"]) in grant["flows"]:
+            old = reports.get(str(report["flow_id"]))
+            if (selective or period) and old and not (0 < (report["context_id"]-old[0]["context_id"])%2**32 < 2**31):
+                record("stale_report",report)
+                continue
             reports[str(report["flow_id"])] = (report, frame[:12])
-        n_labels += send_action(report, frame[:12], "network")
+        if not period:
+            n_labels += send_action(report, frame[:12], "network")
     return 0
 
 

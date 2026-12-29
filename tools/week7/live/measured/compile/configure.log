@@ -1,0 +1,29 @@
+-- The C compiler identification is GNU 8.3.0
+-- The CXX compiler identification is GNU 8.3.0
+-- Check for working C compiler: /usr/bin/cc
+-- Check for working C compiler: /usr/bin/cc -- works
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Check for working CXX compiler: /usr/bin/c++
+-- Check for working CXX compiler: /usr/bin/c++ -- works
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- 
+Target option missing. Using TOFINO
+
+-- 
+P4_LANG missing. Using p4-16
+P4C: /root/bf-sde-9.10.0/install/bin/bf-p4c
+P4C-GEN_BRFT-CONF: /root/bf-sde-9.10.0/install/bin/p4c-gen-bfrt-conf
+P4C-MANIFEST-CONFIG: /root/bf-sde-9.10.0/install/bin/p4c-manifest-config
+-- 
+P4_NAME: min_disc_week7
+-- 
+P4_PATH: /home/tooyum/week7_compile.cS1zG1pN/min_disc_week7.p4
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/tooyum/week7_compile.cS1zG1pN/build

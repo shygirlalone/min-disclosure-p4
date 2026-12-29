@@ -264,7 +264,11 @@ header action_label_t {
     bit<8>  action_id;
     bit<8>  priority;      // 队列优先级 0..7；寄存器只存 4 位，>15 拒收
     bit<8>  egress_port;   // PORT_REDIRECT 目标端口（Week2）
+#ifdef WEEK7_RANGES
+    bit<16> validity_id;
+#else
     bit<16> _rsv0;
+#endif
     bit<32> sequence;      // ★ Week1 不校验（保留线格式）
     bit<16> expiry;        // 相对偏移；0xFFFF = 永不过期
     bit<16> crc16;         // ★ P4 侧不校验
@@ -328,7 +332,16 @@ struct metadata {
     // ---- 跨越检测 / 版本 ----
     bit<3>  crossed_mask;      // 三路判决里发生翻转的那些位
     bit<1>  ctx_crossed;
-    bit<32> ctx_word;          // 要写入 reg_ctx_last 的整字（只用低 3 位）
+#ifdef WEEK7_RANGES
+    bit<8> range_lo_diff;
+    bit<8> range_hi_diff;
+    bit<8> range_path_diff;
+    bit<16> range_code;
+    bit<8> range_lower;
+    bit<8> range_upper;
+    bit<8> range_sum;
+#endif
+    bit<32> ctx_word;
     bit<8>  inc_ver;           // 本包是否让版本 +1（0/1，供 sALU 做简单比较）
     bit<32> cur_ver;           // 本包处理完后的当前版本（reg_ver 的输出）
 

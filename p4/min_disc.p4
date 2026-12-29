@@ -211,6 +211,18 @@ control MyIngress(inout headers hdr,
 
     // ===================== 标签面：静态校验 =====================
     // ★ 与 egress 的判定表同语义；两边白名单必须一致（md/01 §2）。
+#ifdef WEEK7_RANGES
+    Register<bit<32>, bit<8>>(16, 32w0) w7_last_seq;
+    RegisterAction<bit<32>, bit<8>, bit<1>>(w7_last_seq) w7_accept = {
+        void apply(inout bit<32> v, out bit<1> ok) {
+            ok = 0;
+            if (hdr.action_label.sequence > v) {
+                v = hdr.action_label.sequence;
+                ok = 1;
+            }
+        }
+    };
+#endif
     action ing_type_label()  { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w0; }
     action ing_type_revoke() { meta.ing_type_ok = 1w1; meta.ing_is_revoke = 1w1; }
     action ing_type_bad() {
@@ -348,6 +360,12 @@ control MyIngress(inout headers hdr,
             meta.slot = hdr.action_label.flow_id[7:0];
 
             ing_label_type.apply();
+#ifdef WEEK7_RANGES
+            if (meta.ing_type_ok == 1) {
+                bit<1> fresh = w7_accept.execute(meta.slot);
+                if (fresh == 0) { ing_type_bad(); }
+            }
+#endif
             if (meta.ing_type_ok == 1) {
                 if (meta.ing_is_revoke == 1) {
                     // REVOKE：清本槽的 ingress 缓存（valid=0），
@@ -503,7 +521,10 @@ control MyEgress(inout headers hdr,
     // ★ V-2（2026-10-30 修正）：它是**排队时延**，不是相邻出队间隔。
     //   时延越大 = 越拥塞 = 等级越高，所以桶是**升序**的（md_ctl --l-bounds 按升序写）。
     //   本表无 const entries，边界全部由控制面运行时写入；默认 0。
-    action set_ctx_load(bit<4> c) { meta.ctx_load = (bit<8>)c; hdr.ctx_report.load_level = c; }
+    action set_ctx_load(bit<4> c) {
+        meta.ctx_load = (bit<8>)c;
+        hdr.ctx_report.load_level = c;
+    }
     // ★ 2026-10-24：去 const，运行时标定（md_ctl --l-bounds）。默认 0。
     table quantize_load {
         key = { eg_intr_md.deq_timedelta : range; }   // ★ 实测为 bit<18>（编译期确认）
@@ -523,9 +544,30 @@ control MyEgress(inout headers hdr,
     //   （egress 12 级 stage 装不下原来的 16 级依赖链）。
     action set_report_ok(bit<1> ok) {
         meta.can_report = ok;
+#ifndef WEEK7_RANGES
         hdr.ctx_report.path_level = (bit<4>)meta.ctx_path;
         hdr.ctx_report._rsv0       = 4w0;
+#endif
     }
+#ifdef WEEK7_RANGES
+    action put_path(bit<4> value) {
+        hdr.ctx_report.path_level = value;
+        hdr.ctx_report._rsv0 = 0;
+    }
+    table encode_path {
+        key = { meta.ctx_path : exact; }
+        actions = { put_path; }
+        size = 16;
+        const default_action = put_path(0);
+        const entries = {
+            1: put_path(1); 2: put_path(2); 3: put_path(3);
+            4: put_path(4); 5: put_path(5); 6: put_path(6);
+            7: put_path(7); 8: put_path(8); 9: put_path(9);
+            10: put_path(10); 11: put_path(11); 12: put_path(12);
+            13: put_path(13); 14: put_path(14); 15: put_path(15);
+        }
+    }
+#endif
     table report_dst {
         key = { hdr.ipv4.dstAddr : exact; }
         actions = { set_report_ok; }
@@ -788,6 +830,36 @@ control MyEgress(inout headers hdr,
     action exec_ecn()      { hdr.ipv4.diffserv = hdr.ipv4.diffserv | 8w0x03; }
     action exec_priority() { /* ★ 队列选择只能在 ingress（D16）；egress 空执行。 */ }
     action exec_none()     { }
+#ifdef WEEK7_RANGES
+    action calc_range_deltas() {
+        meta.range_lo_diff = meta.range_sum - meta.range_lower;
+        meta.range_hi_diff = meta.range_upper - meta.range_sum;
+    }
+    table range_deltas {
+        size = 1;
+        actions = { calc_range_deltas; }
+        const default_action = calc_range_deltas();
+    }
+    action range_pass() { meta.ver_xor = 0; }
+    action range_fail() { meta.ver_xor = 1; }
+    action check_version() { meta.ver_xor = ((bit<32>)meta.cached_ver) ^ meta.cur_ver; }
+    table select_range {
+        key = {
+            meta.range_code : ternary;
+            meta.range_lo_diff : ternary;
+            meta.range_hi_diff : ternary;
+            meta.range_path_diff : ternary;
+        }
+        actions = { range_pass; range_fail; check_version; }
+        size = 4;
+        const default_action = range_fail();
+        const entries = {
+            (16w0, _, _, _) : check_version();
+            (16w0x41f0 &&& 16w0xc1f0, _, _, _) : range_fail();
+            (16w0x4000 &&& 16w0xc000, 8w0 &&& 8w0x80, 8w0 &&& 8w0x80, 8w0) : range_pass();
+        }
+    }
+#endif
     table exec_decide {
         key = { meta.label_valid : exact;
                 meta.ver_xor     : exact;
@@ -849,6 +921,9 @@ control MyEgress(inout headers hdr,
             quantize_queue.apply();
             quantize_load.apply();
             meta.ctx_path = meta.path_avail;
+#ifdef WEEK7_RANGES
+            encode_path.apply();
+#endif
 
             // ---- 本包能否把上报送到服务器（D24）----
             //   ★ D28：path_level / _rsv0 的写操作已挪进本表动作，省 stage。
@@ -882,13 +957,23 @@ control MyEgress(inout headers hdr,
             // ---- 步骤 4: reg_ctx_last 单次 RMW ----
             //   out_v = 旧字（上次判决），v = 本次判决。
             //   ★ 简化后只存 3 位判决；初值 0 即「上次无违规」。
+#ifdef WEEK7_RANGES
+            // Include a presence bit so an all-zero first context is reported.
+            meta.ctx_word = 8w1 ++ meta.ctx_queue ++ meta.ctx_load ++ meta.ctx_path;
+#else
             meta.ctx_word = (bit<32>)meta.verdict_now;
+#endif
             bit<32> cout = ctx_rmw_ra.execute(meta.slot);
 
             // 本次判决 ^ 上次判决 = 翻转图
+#ifdef WEEK7_RANGES
+            if (cout != meta.ctx_word) { crossed_yes(); }
+            else { crossed_no(); }
+#else
             bit<3> crossed3 = meta.verdict_now ^ ((bit<3>)cout[2:0]);
             meta.crossed_mask = crossed3;
             crossed_decide.apply();         // 掩码 == 0 → 未跨越；同时给出 inc_ver
+#endif
 
             // ★ D28：timestamp 的写操作在 crossed_decide 的表动作里完成，
             //   本表同时充当与 reg_ver 之间的 stage 屏障。
@@ -934,7 +1019,17 @@ control MyEgress(inout headers hdr,
             //   条件：标签有效 + 版本未失效 + 未过期 + flow 完全一致 + 功能命中。
             //   ver_xor / flow_xor 为 0 表示相等，表项只放常量 0。
             // ★ 32 位异或：不要取 cur_ver[15:0]，否则 cur_ver 会被劈成两个半区
+#ifdef WEEK7_RANGES
+            meta.range_sum = meta.ctx_queue + meta.ctx_load;
+            meta.range_code = llf[31:16];
+            meta.range_lower = (bit<8>)llf[29:25];
+            meta.range_upper = (bit<8>)llf[24:20];
+            meta.range_path_diff = meta.ctx_path ^ (bit<8>)llf[19:16];
+            range_deltas.apply();
+            select_range.apply();
+#else
             meta.ver_xor  = ((bit<32>)meta.cached_ver) ^ meta.cur_ver;
+#endif
             meta.flow_xor = meta.label_flow_id ^ meta.flow_id;
             exec_decide.apply();
 
@@ -989,7 +1084,11 @@ control MyEgress(inout headers hdr,
                             ldl_wr_ra.execute(meta.slot);
 
                             // flow 单独一个寄存器，写入是纯零扩展（D27）
+#ifdef WEEK7_RANGES
+                            meta.label_flow_word = hdr.action_label.validity_id ++ hdr.action_label.flow_id;
+#else
                             meta.label_flow_word = (bit<32>)hdr.action_label.flow_id;
+#endif
                             lblflow_wr_ra.execute(meta.slot);
                         }
                     }

@@ -1,0 +1,37 @@
+packets,method,conditional_MI_bits,mean_payload_bits,mean_messages,scope
+1,min_disc,1.555476,192,1,action+range
+1,Full-State,14.872675,894.72,1,static compact JSON
+1,Periodic-Action,0.848133,192,1,10ms
+1,PLUS,0.848133,184,1,PCF action extension
+1,Sidekick,0.848133,192,1,added action channel
+1,Mazu,0.848133,192,1,added action channel
+200,min_disc,1.555476,513.039,2.67208,action+range
+200,Full-State,14.872675,894.72,1,static compact JSON
+200,Periodic-Action,0.848133,7680,40,10ms
+200,PLUS,0.848133,36800,200,PCF action extension
+200,Sidekick,0.848133,192,1,added action channel
+200,Mazu,0.848133,192,1,added action channel
+400,min_disc,1.90397,1026.079,5.34416,action+range
+400,Full-State,14.872675,894.72,1,static compact JSON
+400,Periodic-Action,1.177812,15360,80,10ms
+400,PLUS,1.177812,73600,400,PCF action extension
+400,Sidekick,1.177812,384,2,added action channel
+400,Mazu,1.177812,384,2,added action channel
+600,min_disc,2.196733,1539.118,8.01624,action+range
+600,Full-State,14.872675,894.72,1,static compact JSON
+600,Periodic-Action,1.4351,23040,120,10ms
+600,PLUS,1.4351,110400,600,PCF action extension
+600,Sidekick,1.4351,576,3,added action channel
+600,Mazu,1.4351,576,3,added action channel
+800,min_disc,2.429706,2052.157,10.68832,action+range
+800,Full-State,14.872675,894.72,1,static compact JSON
+800,Periodic-Action,1.651297,30720,160,10ms
+800,PLUS,1.651297,147200,800,PCF action extension
+800,Sidekick,1.651297,768,4,added action channel
+800,Mazu,1.651297,768,4,added action channel
+1000,min_disc,2.546607,2565.197,13.3604,action+range
+1000,Full-State,14.872675,894.72,1,static compact JSON
+1000,Periodic-Action,1.817237,38400,200,10ms
+1000,PLUS,1.817237,184000,1000,PCF action extension
+1000,Sidekick,1.817237,960,5,added action channel
+1000,Mazu,1.817237,960,5,added action channel

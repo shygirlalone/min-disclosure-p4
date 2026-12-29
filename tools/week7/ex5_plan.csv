@@ -1,0 +1,6 @@
+wire_target_gbps,frame_excl_fcs_B,target_pps,ideal_l2_excl_fcs_gbps,ideal_gap_ns,measured_rx_gbps,status
+2,256,892857.143,1.828571,1120.0,,pending
+4,256,1785714.286,3.657143,560.0,,pending
+6,256,2678571.429,5.485714,373.333,,pending
+8,256,3571428.571,7.314286,280.0,,pending
+10,256,4464285.714,9.142857,224.0,,pending
